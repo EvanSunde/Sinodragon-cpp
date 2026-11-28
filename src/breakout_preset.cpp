@@ -149,16 +149,21 @@ void BreakoutPreset::resetBall() {
     waiting_to_serve_ = true;
 }
 
+void BreakoutPreset::newGame() {
+    resetBricks();
+    resetBall();
+    lives_left_ = lives_;
+    game_over_ = false;
+    ended_at_ = 0.0;
+}
+
 void BreakoutPreset::startGame(const KeyboardModel& model) {
     board_.build(model);
     if (brick_palette_.empty()) {
         brick_palette_ = {{255, 70, 70}, {255, 170, 40}, {255, 240, 60},
                           {90, 230, 120}, {90, 170, 255}};
     }
-    resetBricks();
-    resetBall();
-    game_over_ = false;
-    ended_at_ = 0.0;
+    newGame();
     last_time_ = 0.0;
     input_.reset();
     running_ = true;
@@ -172,10 +177,7 @@ void BreakoutPreset::handleInput(const KeyboardModel& model) {
     for (const auto& key : input_.poll(model)) {
         if (game_over_ || cleared_) {
             if (key == serve_key_) {
-                resetBricks();
-                resetBall();
-                game_over_ = false;
-                ended_at_ = 0.0;
+                newGame();
             }
             continue;
         }
@@ -245,7 +247,7 @@ void BreakoutPreset::step(const KeyboardModel& model, double dt) {
             ball_vx_ += offset * ball_speed_ * 0.6;
             ball_vx_ = std::clamp(ball_vx_, -ball_speed_, ball_speed_);
         } else if (ball_y_ > height) {
-            if (--lives_ <= 0) {
+            if (--lives_left_ <= 0) {
                 game_over_ = true;
             } else {
                 resetBall();
@@ -279,11 +281,7 @@ void BreakoutPreset::render(const KeyboardModel& model, double time_seconds, Key
         }
         handleInput(model);
         if (time_seconds - ended_at_ > restart_after_) {
-            lives_ = std::max(1, lives_);
-            resetBricks();
-            resetBall();
-            game_over_ = false;
-            ended_at_ = 0.0;
+            newGame();
         }
         // Win pulses green across the board, loss pulses red.
         const double pulse = 0.5 + 0.5 * std::sin(time_seconds * 8.0);

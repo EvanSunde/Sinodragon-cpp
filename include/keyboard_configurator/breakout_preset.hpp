@@ -26,9 +26,13 @@ public:
     void stopGame() override;
     [[nodiscard]] bool isGameRunning() const override { return running_; }
 
+    // Balls left in the current game; 0 once it is lost.
+    [[nodiscard]] int livesLeft() const noexcept { return lives_left_; }
+
 private:
     void resetBall();
     void resetBricks();
+    void newGame();
     void step(const KeyboardModel& model, double dt);
     void handleInput(const KeyboardModel& model);
     [[nodiscard]] std::size_t brickAt(int x, int y) const {
@@ -55,7 +59,8 @@ private:
 
     double paddle_x_{0.0};
     double paddle_width_{3.0};
-    int lives_{3};
+    int lives_{3};       // the setting: balls per game
+    int lives_left_{3};  // balls left in this game
 
     std::string left_key_{"LEFT"};
     std::string right_key_{"RIGHT"};

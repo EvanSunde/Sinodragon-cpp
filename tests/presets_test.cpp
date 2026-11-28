@@ -10,6 +10,7 @@
 #include <sstream>
 #include <string>
 
+#include "keyboard_configurator/breakout_preset.hpp"
 #include "keyboard_configurator/keyboard_model.hpp"
 #include "keyboard_configurator/preset_catalog.hpp"
 #include "keyboard_configurator/system_state.hpp"
@@ -128,6 +129,59 @@ void testSystemMeterCustomCase(const PresetRegistry& registry, const KeyboardMod
     check(brightness(colorOf(model, frame, "F2")) == 0, "system_meter forgets a replaced custom metric");
 }
 
+// --- breakout ----------------------------------------------------------------------
+
+// Plays badly on purpose: each frame the paddle runs to the far side from the
+// ball, and the ball is served whenever it waits. Stops once `done` says so.
+template <typename Done>
+double dodge(BreakoutPreset& game, KeyActivityProvider& keys, const KeyboardModel& model,
+             double t, Done done) {
+    const RgbColor ball{255, 0, 255};
+    const std::size_t left = *model.indexForKey("Left");
+    const std::size_t right = *model.indexForKey("Right");
+    const std::size_t space = *model.indexForKey("Space");
+    KeyColorFrame frame(model.keyCount());
+    for (int i = 0; i < 4000 && !done(); ++i, t += 0.05) {
+        game.render(model, t, frame);
+        std::size_t ball_x = 0;
+        for (std::size_t k = 0; k < frame.size(); ++k) {
+            const auto c = frame.color(k);
+            if (c.r == ball.r && c.g == ball.g && c.b == ball.b) ball_x = model.gridCell(k).x;
+        }
+        const std::size_t away = ball_x < model.gridWidth() / 2 ? right : left;
+        for (int n = 0; n < 16; ++n) keys.recordKeyPress(away);
+        if (game.livesLeft() > 0) keys.recordKeyPress(space);
+    }
+    return t;
+}
+
+void testBreakoutLives(const KeyboardModel& model) {
+    auto keys = std::make_shared<KeyActivityProvider>(model.keyCount(), 10.0);
+    BreakoutPreset game;
+    game.configure({{"lives", "2"}, {"restart_after", "0.5"}, {"color_ball", "#FF00FF"}});
+    game.setKeyActivityProvider(keys);
+    game.startGame(model);
+    check(game.livesLeft() == 2, "breakout starts with `lives` balls");
+
+    double t = dodge(game, *keys, model, 1.0, [&] { return game.livesLeft() == 0; });
+    check(game.livesLeft() == 0, "breakout ends after losing every ball");
+
+    // Let the loss pulse run out so the game restarts by itself.
+    KeyColorFrame frame(model.keyCount());
+    for (int i = 0; i < 20; ++i, t += 0.05) game.render(model, t, frame);
+    check(game.livesLeft() == 2, "breakout restarts with a full set of lives");
+
+    t = dodge(game, *keys, model, t, [&] { return game.livesLeft() < 2; });
+    check(game.livesLeft() == 1, "losing one ball after a restart is not game over");
+
+    // A restart with the serve key refills them too.
+    game.configure({{"lives", "3"}});
+    t = dodge(game, *keys, model, t, [&] { return game.livesLeft() == 0; });
+    keys->recordKeyPress(*model.indexForKey("Space"));
+    game.render(model, t, frame);
+    check(game.livesLeft() == 3, "the serve key starts a new game with the current `lives`");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -138,6 +192,7 @@ int main(int argc, char** argv) {
     testOrientation(registry, model);
     testStarMatrixDefault(registry, model);
     testSystemMeterCustomCase(registry, model);
+    testBreakoutLives(model);
 
     std::cout << (failures == 0 ? "\nAll checks passed.\n" : "\n" + std::to_string(failures) + " check(s) failed.\n");
     return failures == 0 ? 0 : 1;
