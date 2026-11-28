@@ -6,11 +6,13 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <sstream>
 #include <string>
 
 #include "keyboard_configurator/keyboard_model.hpp"
 #include "keyboard_configurator/preset_catalog.hpp"
+#include "keyboard_configurator/system_state.hpp"
 
 using namespace kb::cfg;
 namespace fs = std::filesystem;
@@ -99,6 +101,33 @@ void testStarMatrixDefault(const PresetRegistry& registry, const KeyboardModel& 
     check(stars->describe().params.front().default_value == "#FFFFFF", "star_matrix describes `star` as white");
 }
 
+// --- system_meter ------------------------------------------------------------------
+
+void testSystemMeterCustomCase(const PresetRegistry& registry, const KeyboardModel& model) {
+    auto state = std::make_shared<SystemState>();
+    state->setMetric("Build", 1.0);
+    auto meterFor = [&](const std::string& metric) {
+        auto meter = registry.create("system_meter");
+        meter->setSystemState(state);
+        meter->configure({{"metric", metric}, {"bar_keys", "F1,F2"}, {"smoothing", "0"}});
+        KeyColorFrame frame(model.keyCount());
+        meter->render(model, 1.0, frame);
+        return brightness(colorOf(model, frame, "F2"));
+    };
+    check(meterFor("Build") > 0, "system_meter reads a custom metric named with capitals");
+    check(meterFor("custom:Build") > 0, "system_meter reads custom:<Name> with capitals");
+    check(meterFor("build") == 0, "custom metric names stay case-sensitive");
+
+    // Re-configuring to another metric forgets the old custom name.
+    auto meter = registry.create("system_meter");
+    meter->setSystemState(state);
+    meter->configure({{"metric", "custom:Build"}, {"bar_keys", "F1,F2"}, {"smoothing", "0"}});
+    meter->configure({{"metric", "Deploy"}});
+    KeyColorFrame frame(model.keyCount());
+    meter->render(model, 1.0, frame);
+    check(brightness(colorOf(model, frame, "F2")) == 0, "system_meter forgets a replaced custom metric");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -108,6 +137,7 @@ int main(int argc, char** argv) {
 
     testOrientation(registry, model);
     testStarMatrixDefault(registry, model);
+    testSystemMeterCustomCase(registry, model);
 
     std::cout << (failures == 0 ? "\nAll checks passed.\n" : "\n" + std::to_string(failures) + " check(s) failed.\n");
     return failures == 0 ? 0 : 1;

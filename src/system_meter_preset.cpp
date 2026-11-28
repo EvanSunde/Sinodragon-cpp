@@ -54,14 +54,22 @@ bool parseBool(std::string value) {
 
 void SystemMeterPreset::configure(const ParameterMap& params) {
     if (auto it = params.find("metric"); it != params.end()) {
-        metric_ = it->second;
-        std::transform(metric_.begin(), metric_.end(), metric_.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        // "custom:build" reads whatever `sinoctl metric build 0.5` last set.
-        const auto colon = metric_.find(':');
+        // Built-in metrics match in any case. Anything else is a custom metric
+        // set by `sinoctl metric <name> 0.5`, whose names are case-sensitive,
+        // so it is kept exactly as written. "custom:<name>" forces a custom
+        // metric even when <name> is also a built-in.
+        const std::string& value = it->second;
+        const auto colon = value.find(':');
         if (colon != std::string::npos) {
-            custom_name_ = metric_.substr(colon + 1);
-            metric_ = metric_.substr(0, colon);
+            metric_ = "custom";
+            custom_name_ = value.substr(colon + 1);
+        } else {
+            metric_ = value;
+            std::transform(metric_.begin(), metric_.end(), metric_.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            const bool builtin = metric_ == "cpu" || metric_ == "memory" || metric_ == "ram" ||
+                                 metric_ == "load" || metric_ == "battery";
+            custom_name_ = builtin ? std::string() : value;
         }
     }
     if (auto it = params.find("bar_keys"); it != params.end()) {
@@ -101,7 +109,8 @@ EffectSchema SystemMeterPreset::describe() const {
             schema::choice("metric", {"cpu", "memory", "ram", "load", "battery"}, "cpu",
                            "What the bar measures: CPU use, memory use (\"ram\" is the same), "
                            "load average per core or battery charge. Any other name shows the "
-                           "value a script sets with `sinoctl metric <name> 0.4` (0 to 1).")
+                           "value a script sets with `sinoctl metric <name> 0.4` (0 to 1); those "
+                           "names must match exactly, capitals included.")
                 .openEnum(),
             schema::keys("bar_keys", "",
                          "The keys the bar fills, in order from empty to full, e.g. F1 to F12. "
@@ -154,7 +163,7 @@ double SystemMeterPreset::sample() {
         charging_ = charging;
         return level;
     }
-    return state_->metric(custom_name_.empty() ? metric_ : custom_name_);
+    return state_->metric(custom_name_);
 }
 
 RgbColor SystemMeterPreset::gradient(double position) const {
