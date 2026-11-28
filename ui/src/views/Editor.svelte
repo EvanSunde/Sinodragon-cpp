@@ -138,7 +138,7 @@
   const swatch = (l) => {
     const p = l.params || {};
     const cs = [p.colors, p.palette].find(Array.isArray) || [p.color, p.color_low, p.color_a, p.background, p.base_color, p.star, p.color_high, p.color_b, p.color_tip].filter(Boolean);
-    return cs.length ? `linear-gradient(135deg, ${cs.length > 1 ? cs.join(',') : `${cs[0]},${cs[0]}`})` : 'linear-gradient(135deg,#8b6cff,#00d8ff)';
+    return cs.length ? `linear-gradient(135deg in oklab, ${cs.length > 1 ? cs.join(',') : `${cs[0]},${cs[0]}`})` : 'linear-gradient(135deg,#8b6cff,#00d8ff)';
   };
   async function testPress() {
     try {

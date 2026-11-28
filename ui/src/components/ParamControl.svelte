@@ -90,7 +90,7 @@
   {:else if p.type === 'colors'}
     {@const list = asList(v)}
     <div class="palette" role="list" aria-label="{p.key} palette">
-      <div class="grad" style="background:linear-gradient(90deg,{list.filter((c) => /^#[0-9a-f]{6}$/i.test(c)).join(',') || '#000,#000'})"></div>
+      <div class="grad" title="Blended in OKLab, as the keyboard blends it" style="background:linear-gradient(90deg in oklab,{list.filter((c) => /^#[0-9a-f]{6}$/i.test(c)).join(',') || '#000,#000'})"></div>
       <div class="sw-row">
         {#each list as c, i (i + c)}
           <div class="pal-item" role="listitem" draggable="true"

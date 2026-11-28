@@ -1,7 +1,10 @@
 <script>
   import Icon from '../components/Icon.svelte';
   import Info from '../components/Info.svelte';
-  import { app, setTheme, backend, toast } from '../lib/state.svelte.js';
+  import ParamControl from '../components/ParamControl.svelte';
+  import { app, setTheme, backend, toast, edit } from '../lib/state.svelte.js';
+  import { errorsAt } from '../lib/validate.js';
+  import { DEVICE_TIMING } from '../lib/device.js';
   const s = $derived(app.status);
   const SHORTCUTS = [['Ctrl K', 'Command palette'], ['Ctrl Z', 'Undo'], ['Ctrl Shift Z', 'Redo'], ['Ctrl S', 'Save to disk'], ['1 – 8', 'Switch page'], ['L', 'Toggle live update'], ['Alt ↑ / ↓', 'Move the focused layer'], ['Space / Enter', 'Toggle a key while painting'], ['Esc', 'Close dialogs and popovers']];
 </script>
@@ -13,9 +16,18 @@
       <dt>Device</dt><dd>{s.device?.name} <span class="faint mono">{s.device?.vid}:{s.device?.pid}</span></dd>
       <dt>Connection</dt><dd><span class="dot" style="background:{s.device?.connected ? 'var(--ok)' : 'var(--err)'}"></span> {s.device?.connected ? 'Connected' : 'Not found'} via {s.device?.transport}</dd>
       <dt>Keys</dt><dd>{app.geo.keys.length} keys, {app.geo.cols} × {app.geo.rows} grid</dd>
-      <dt>Frame rate <Info title="frame_interval_ms" text="How often animated effects redraw. Higher fps = smoother animation but more USB traffic and CPU. Set in config.toml under [device]." /></dt><dd>{s.fps} fps</dd>
       <dt>Input devices</dt><dd>{#each s.input?.devices ?? [] as d}<div>{d}</div>{/each}</dd>
     </dl>
+  </section>
+  <section class="panel pad">
+    <div class="th"><h2>Timing</h2><span class="faint small">Saved to profiles.d/ui.settings.toml, over [device] in config.toml</span></div>
+    <div class="timing">
+      {#each DEVICE_TIMING as p (p.key)}
+        <ParamControl {p} value={app.draft.device?.[p.key]} has={app.draft.device?.[p.key] !== undefined}
+          set={(v, c) => edit((d) => { d.device = d.device || {}; d.device[p.key] = v === undefined ? p.default : v; }, { key: c ? `device.${p.key}` : null })}
+          errors={errorsAt(app.errors, `device.${p.key}`)} />
+      {/each}
+    </div>
   </section>
   <section class="panel pad">
     <h2>Desktop</h2>
@@ -50,6 +62,9 @@
   .page { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 14px; max-width: 1200px; margin: 0 auto; }
   .pad { padding: 16px; display: grid; gap: 12px; align-content: start; }
   .wide { grid-column: 1 / -1; }
+  .th { display: grid; gap: 2px; }
+  .small { font-size: 12px; }
+  .timing { display: grid; gap: 2px; margin: 0 -12px; }
   dl { display: grid; grid-template-columns: 150px 1fr; gap: 8px 12px; margin: 0; font-size: 13.5px; }
   dt { color: var(--text-2); display: flex; align-items: center; gap: 2px; }
   dd { margin: 0; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; }

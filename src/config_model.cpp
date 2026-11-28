@@ -20,6 +20,15 @@ using json::Value;
 
 namespace {
 
+// The [device] keys the configurator edits, with the loader's defaults.
+const std::pair<const char*, int> kDeviceTiming[] = {
+    {"frame_interval_ms", 33},
+    {"reactive_frame_interval_ms", 33},
+    {"min_send_interval_ms", 33},
+    {"transition_ms", 350},
+    {"brightness", 100},
+};
+
 std::string readFile(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);
     std::ostringstream out;
@@ -428,6 +437,16 @@ Value toModel(const toml::table& merged, const std::set<std::string>& managed_pr
     model["default_profile"] = Value(default_profile);
     model["default_shortcut"] = Value(default_shortcut);
 
+    // [device] timing, which the configurator can tune. The rest of [device]
+    // describes the hardware and stays in config.toml.
+    Value device;
+    const auto* dev = merged["device"].as_table();
+    auto devInt = [&](const char* key, int fallback) {
+        return Value(dev != nullptr ? (*dev)[key].value_or(fallback) : fallback);
+    };
+    for (const auto& [key, fallback] : kDeviceTiming) device[key] = devInt(key, fallback);
+    model["device"] = device;
+
     json::Object shortcuts;
     if (auto* tbl = merged["shortcuts"].as_table()) {
         for (const auto& [k, node] : *tbl) {
@@ -580,6 +599,15 @@ SavePlan planSave(const Value& draft, const Value& base, const std::string& conf
     for (const auto& [cls, _] : base["mappings"].object()) {
         if (!draft["mappings"].has(cls)) removed_maps.push_back(cls);
     }
+    std::ostringstream device;
+    for (const auto& [key, _] : kDeviceTiming) {
+        const Value& now = draft["device"][key];
+        if (now.isNumber() && now != base["device"][key]) {
+            device << "  " << key << " = " << formatNumber(now.asNumber(), true) << '\n';
+            plan.summary.push_back(std::string(key));
+        }
+    }
+    if (!device.str().empty()) s << "[device]\n" << device.str() << '\n';
     if (!apps.str().empty()) s << "[apps]\n" << apps.str() << '\n';
     if (!maps.str().empty()) s << "[apps.mappings]\n" << maps.str() << '\n';
     if (rules_changed && !draft["title_rules"].array().empty()) {
@@ -829,6 +857,19 @@ std::vector<Issue> checkModel(const Value& model, const SchemaLookup& schemas, c
             add(at + ".profile", "Profile \"" + rules[i]["profile"].str() + "\" does not exist.");
         }
     }
+    struct Range { const char* key; int min; int max; };
+    static const Range kRanges[] = {{"frame_interval_ms", 1, 1000}, {"reactive_frame_interval_ms", 0, 1000},
+                                    {"min_send_interval_ms", 0, 1000}, {"transition_ms", 0, 5000},
+                                    {"brightness", 0, 100}};
+    for (const auto& r : kRanges) {
+        const Value& v = model["device"][r.key];
+        if (v.isNull()) continue;
+        if (!v.isNumber() || std::floor(v.asNumber()) != v.asNumber() || v.asNumber() < r.min || v.asNumber() > r.max) {
+            add(std::string("device.") + r.key,
+                "Must be a whole number from " + std::to_string(r.min) + " to " + std::to_string(r.max) + ".");
+        }
+    }
+
     const std::string def = model["default_profile"].str();
     if (!def.empty() && !model["profiles"].has(def)) {
         add("default_profile", "Default profile \"" + def + "\" does not exist.");

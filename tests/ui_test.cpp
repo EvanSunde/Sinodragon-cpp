@@ -332,6 +332,23 @@ void testConfigModel(const ConfigLoader& loader, const fs::path& dir, const Keyb
     const RuntimeConfig loaded = loader.loadFromFile(cfg, off_plan.files);
     check(loaded.hypr->profile_draw_order.at("calm").empty(), "a disabled layer is not drawn");
 
+    // [device] timing is tuned from the UI through the settings file.
+    Value timed = reloaded;
+    timed["device"]["transition_ms"] = Value(0.0);
+    timed["device"]["frame_interval_ms"] = Value(50.0);
+    const auto timed_plan = planSave(timed, base, cfg, schemas);
+    const std::string timed_settings = timed_plan.files.count(kSettingsFile) ? timed_plan.files.at(kSettingsFile).value_or("") : "";
+    check(timed_settings.find("[device]\n  frame_interval_ms = 50\n  transition_ms = 0\n") != std::string::npos,
+          "changed [device] timing goes in the settings file");
+    const RuntimeConfig timed_loaded = loader.loadFromFile(cfg, timed_plan.files);
+    check(timed_loaded.transition_ms == 0 && timed_loaded.frame_interval.count() == 50, "the loader reads the timing override");
+    check(timed_loaded.model.name() == "Test", "the rest of [device] still comes from config.toml");
+    Value slow = timed;
+    slow["device"]["transition_ms"] = Value(9000.0);
+    const auto slow_issues = checkModel(slow, schemas, keyboard);
+    check(std::any_of(slow_issues.begin(), slow_issues.end(), [](const Issue& i) { return i.path == "device.transition_ms" && !i.warning; }),
+          "an out-of-range timing is an error");
+
     // A syntax error names the file and line.
     std::string message;
     try {

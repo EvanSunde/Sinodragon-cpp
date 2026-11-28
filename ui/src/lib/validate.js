@@ -1,3 +1,5 @@
+import { DEVICE_TIMING } from './device.js';
+
 // Live check. Runs on every edit, in the browser, against the effect schemas
 // and the board's key labels, so errors show while typing. The daemon runs the
 // real loader over the result again before anything is written to disk.
@@ -111,6 +113,10 @@ export function validateConfig(draft, effectsById, labels) {
     if (!r.profile && !r.shortcut) errors.push({ path: `title_rules.${i}.profile`, message: 'A rule needs a profile or a shortcut set.' });
     if (r.profile && !draft.profiles[r.profile]) errors.push({ path: `title_rules.${i}.profile`, message: `Profile "${r.profile}" does not exist.` });
   });
+  for (const p of DEVICE_TIMING) {
+    const v = draft.device?.[p.key];
+    if (v !== undefined) errors.push(...validateValue(p, v, ctx, `device.${p.key}`));
+  }
   if (draft.default_profile && !draft.profiles[draft.default_profile]) {
     errors.push({ path: 'default_profile', message: `Default profile "${draft.default_profile}" does not exist.` });
   }
