@@ -116,18 +116,16 @@ them; see the README's "Reacting to typing" table for each effect's default.
         - base_color (Hex color code): The background color when inactive (e.g., #000010 for very dark blue/black).
 ### space_colonization
 
-    - Description: Branching structures that grow towards randomly scattered attractors, like roots or lightning. Keystrokes seed new roots.
+    - Description: A glowing vine. The first keystroke plants its root; each key pressed after that becomes a target the vine branches out to reach.
     - Options:
-        - attractors (Integer): How many growth targets are scattered across the board.
-        - kill_dist (Float): Distance at which a branch consumes an attractor.
-        - influence_dist (Float): How far an attractor can pull a branch towards it.
+        - kill_dist (Float): Distance at which a branch reaches a pressed key.
+        - influence_dist (Float): How far a pressed key can pull a branch towards it.
         - segment_len (Float): Length of one growth step.
         - growth_interval (Float): Seconds between growth ticks.
         - lifespan (Float): Seconds a node stays lit before it starts to fade.
         - fade_time (Float): Seconds to fade out after the lifespan expires.
-        - thickness (Float): Base branch radius.
         - color_root, color_tip (Hex color codes): Gradient along distance from the root.
-        - reactive (Boolean): Seed new roots from keystrokes. Default true.
+        - reactive (Boolean): Grow from keystrokes. Default true; off leaves the board dark.
 
 ### typing_heatmap
 

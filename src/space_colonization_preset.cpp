@@ -58,22 +58,15 @@ std::string SpaceColonizationPreset::id() const { return "space_colonization"; }
 void SpaceColonizationPreset::configure(const ParameterMap& params)
 {
     fx_.configure(params);
-    auto setInt = [&](const char* k, int& v) { try { if(params.count(k)) v = std::stoi(params.at(k)); } catch(...) {} };
     auto setDbl = [&](const char* k, double& v) { try { if(params.count(k)) v = std::stod(params.at(k)); } catch(...) {} };
 
-    setInt("attractors", attractor_count_);
     setDbl("kill_dist", kill_dist_);
     setDbl("influence_dist", influence_dist_);
     setDbl("segment_len", segment_len_);
-    setDbl("thickness", thickness_base_);
     setDbl("growth_interval", growth_interval_);
     setDbl("lifespan", lifespan_);
     setDbl("fade_time", fade_time_);
-    setDbl("thickness_decay", thickness_decay_);
-    setDbl("trigger_proximity", trigger_proximity_);
 
-    if (params.count("interaction_mode"))
-        interaction_mode_ = params.at("interaction_mode");
     if (params.count("color_root"))
         color_root_ = parseHexColor(params.at("color_root"));
     if (params.count("color_tip"))
@@ -120,26 +113,6 @@ EffectSchema SpaceColonizationPreset::describe() const
                           "The colour near where the vine was planted."),
             schema::color("color_tip", "#FFC8C8",
                           "The colour the vine shades into as it grows further from its root."),
-
-            schema::integer("attractors", 0, 2000, 500,
-                            "Not used at the moment: targets only come from keypresses. "
-                            "Changing it has no visible effect.")
-                .in("Advanced"),
-            schema::real("thickness", 0.0, 0.2, 0.005, 0.03,
-                         "Not used at the moment: the glow width depends on how often a path "
-                         "has been reinforced. Changing it has no visible effect.")
-                .in("Advanced"),
-            schema::real("thickness_decay", 0.5, 1.0, 0.01, 0.98,
-                         "Not used at the moment. Changing it has no visible effect.")
-                .in("Advanced"),
-            schema::real("trigger_proximity", 0.0, 0.1, 0.005, 0.01,
-                         "Not used at the moment. Changing it has no visible effect.")
-                .in("Advanced"),
-            schema::choice("interaction_mode", {"root", "food"}, "root",
-                           "Not used at the moment: the first keypress always plants the root "
-                           "and later ones are targets. Changing it has no visible effect.")
-                .openEnum()
-                .in("Advanced"),
         },
     };
     fx_.extendSchema(described);
@@ -184,7 +157,7 @@ void SpaceColonizationPreset::applyKeyActivityInjection(double now)
             // DYNAMIC ROOT: If no live nodes, this press is the seed.
             nodes_.clear();  // Clear dead nodes
             attractors_.clear();
-            nodes_.push_back({ { kx, ky }, -1, thickness_base_, 0.0, now, 1.0, 2.0 });
+            nodes_.push_back({ { kx, ky }, -1, 0.0, now, 1.0, 2.0 });
             has_live_nodes = true;  // Now we have a live node
         } else {
             // DYNAMIC TARGET: Add the exact key coordinate as an attractor.
@@ -263,7 +236,7 @@ void SpaceColonizationPreset::grow(double now)
                 nodes_[i].pos.y + (avg_dir.y / len) * segment_len_ 
             };
             
-            nodes_.push_back({ new_pos, (int)i, thickness_base_, nodes_[i].dist_from_root + 1, now, 1.0, 1.0 });
+            nodes_.push_back({ new_pos, (int)i, nodes_[i].dist_from_root + 1, now, 1.0, 1.0 });
         }
     }
 }

@@ -441,7 +441,7 @@ the `[device]` section needs a new handle, so that one restarts the runtime.
 | `reaction_diffusion` | Gray-Scott. `feed`, `kill`, `du`, `dv`, `steps`, `zoom` |
 | `doom_fire` | `cooling`, `spark_chance`, `spark_intensity`, `palette` |
 | `reactive_ripple` | Rings from keystrokes. `wave_speed`, `decay_time`, `thickness` |
-| `space_colonization` | Growing roots. `attractors`, `kill_dist`, `segment_len`, `lifespan` |
+| `space_colonization` | Growing roots. `influence_dist`, `kill_dist`, `segment_len`, `lifespan` |
 | `typing_heatmap` | Where you type. `half_life`, `gain`, `spread`, `palette` |
 | `matrix_rain` | Falling code. `direction`, `speed`, `density`, `tail` |
 | `lightning` | Forked bolts from keystrokes. `branch_chance`, `max_length`, `ambient_interval` |

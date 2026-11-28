@@ -16,7 +16,6 @@ struct Vector2 {
 struct Node {
     Vector2 pos;
     int parent_idx = -1;
-    double thickness = 1.0;
     double dist_from_root = 0.0;
     double birth_time = 0.0;
     double opacity = 1.0;
@@ -45,7 +44,6 @@ private:
     void buildCoords(const KeyboardModel& model);
 
     // Configuration
-    int attractor_count_ = 500;
     double kill_dist_ = 0.02;
     double influence_dist_ = 0.15;
     double segment_len_ = 0.015;
@@ -58,13 +56,9 @@ private:
     // Visuals
     RgbColor color_root_ = { 255, 50, 50 };
     RgbColor color_tip_ = { 255, 200, 200 };
-    double thickness_base_ = 0.03;
-    double thickness_decay_ = 0.98;
 
     // Interactive & Safety
     bool reactive_enabled_ = true;
-    std::string interaction_mode_ = "root";
-    double trigger_proximity_ = 0.01; // Distance to ignore repeat taps
     KeyActivityProviderPtr key_activity_provider_;
 
     // State Tracking

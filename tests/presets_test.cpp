@@ -243,6 +243,18 @@ void testMatrixRainDirections(const PresetRegistry& registry, const KeyboardMode
     }
 }
 
+// --- Described settings do something --------------------------------------------
+
+void testNoDeadSettings(const PresetRegistry& registry) {
+    // space_colonization used to parse these and never read them.
+    const auto schema = registry.create("space_colonization")->describe();
+    for (const char* dead : {"attractors", "thickness", "thickness_decay", "trigger_proximity", "interaction_mode"}) {
+        const bool listed = std::any_of(schema.params.begin(), schema.params.end(),
+                                        [&](const auto& p) { return p.key == dead; });
+        check(!listed, std::string("space_colonization does not offer the unused `") + dead + "`");
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -255,6 +267,7 @@ int main(int argc, char** argv) {
     testSystemMeterCustomCase(registry, model);
     testBreakoutLives(model);
     testMatrixRainDirections(registry, model);
+    testNoDeadSettings(registry);
 
     std::cout << (failures == 0 ? "\nAll checks passed.\n" : "\n" + std::to_string(failures) + " check(s) failed.\n");
     return failures == 0 ? 0 : 1;

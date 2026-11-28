@@ -129,18 +129,14 @@
   [profiles.food]
 
     [[profiles.food.layers]]
-      attractors = 800
       color_root = "#d33e0f"
       color_tip = "#00ff33"
       fade_time = 5.0
       growth_interval = 0.02
       influence_dist = 0.6
-      interaction_mode = "food"
       kill_dist = 0.05
       lifespan = 3.0
       segment_len = 0.03
-      thickness = 0.03
-      thickness_decay = 0.97
       type = "space_colonization"
   [profiles.liquid_d]
 
@@ -320,18 +316,14 @@
   [profiles.root]
 
     [[profiles.root.layers]]
-      attractors = 400
       color_root = "#FF0000"
       color_tip = "#FFCC00"
       fade_time = 0.8
       growth_interval = 0.03
       influence_dist = 0.12
-      interaction_mode = "root"
       kill_dist = 0.025
       lifespan = 5.0
       segment_len = 0.02
-      thickness = 0.04
-      thickness_decay = 0.92
       type = "space_colonization"
   [profiles.smoke_cyber]
 
