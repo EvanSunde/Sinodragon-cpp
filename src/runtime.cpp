@@ -5,6 +5,7 @@
 #include <optional>
 #include <iostream>
 #include <sstream>
+#include <tuple>
 
 #include "keyboard_configurator/config_watcher.hpp"
 #include "keyboard_configurator/retry_helper.hpp"
@@ -109,10 +110,16 @@ Runtime::~Runtime() {
     stop();
 }
 
+// One attempt, no sleeping. A keyboard that is absent at startup is not an
+// error: the transport reopens it on a backoff from the render thread, and the
+// render loop keeps re-sending until a frame lands. Sleeping here instead
+// ignored SIGTERM for minutes and then exited into a systemd restart loop.
 bool Runtime::connect() {
-    RetryHelper retry;
-    return retry.executeWithRetry([this]() { return transport_->connect(model_); },
-                                  "Device connection");
+    if (transport_->connect(model_)) {
+        return true;
+    }
+    std::cerr << "[Runtime] Keyboard not available yet; will keep trying in the background.\n";
+    return false;
 }
 
 std::optional<HyprConfig> Runtime::hyprConfig() const {
@@ -171,8 +178,27 @@ void Runtime::requestQuit() {
 
 void Runtime::renderLoop() {
     std::unique_lock<std::mutex> lock(loop_mutex_);
+    // A frame the device refused (unplugged, mid-reset) is retried on every
+    // tick until one lands; the transport rate-limits the actual reopen
+    // attempts. Without this a static profile -- which only renders when
+    // something changes -- left the keyboard dark after a replug.
+    bool resend = false;
+    // Boot time racing ahead of steady time means the machine was suspended.
+    // The keyboard is reset by USB on resume and may come back dark even
+    // though its handle still works, so push the frame again.
+    auto last_boot = BootClock::now();
+    auto last_steady = std::chrono::steady_clock::now();
     while (!stop_.load()) {
         expireTemporaryProfileIfDue();
+
+        const auto boot_now = BootClock::now();
+        const auto steady_now = std::chrono::steady_clock::now();
+        if ((boot_now - last_boot) - (steady_now - last_steady) > std::chrono::seconds(2)) {
+            std::cout << "[Runtime] Resumed from suspend; refreshing the keyboard.\n";
+            resend = true;
+        }
+        last_boot = boot_now;
+        last_steady = steady_now;
 
         bool animated = false;
         {
@@ -182,11 +208,11 @@ void Runtime::renderLoop() {
 
         const bool was_dirty = dirty_.exchange(false);
 
-        if (animated || was_dirty) {
+        if (animated || was_dirty || resend) {
             const double elapsed =
                 std::chrono::duration<double>(std::chrono::steady_clock::now() - start_time_).count();
             lock.unlock();
-            renderAndPush(elapsed);
+            resend = !renderAndPush(elapsed);
             lock.lock();
         }
 
@@ -204,7 +230,7 @@ void Runtime::renderLoop() {
     }
 }
 
-void Runtime::renderAndPush(double time_seconds) {
+bool Runtime::renderAndPush(double time_seconds) {
     std::vector<std::uint8_t> payload;
     {
         std::lock_guard<std::mutex> guard(engine_mutex_);
@@ -213,7 +239,7 @@ void Runtime::renderAndPush(double time_seconds) {
     }
     // Device I/O happens outside the engine lock: a stalled USB write must
     // never block a command coming in from the CLI or the control socket.
-    transport_->sendFrame(model_, payload);
+    return transport_->sendFrame(model_, payload);
 }
 
 void Runtime::blank() {
@@ -447,6 +473,27 @@ std::string Runtime::reload() {
         return "The [device] section changed; restarting to reopen the device.";
     }
 
+    // The window source and the shortcut overlay's evdev reader are built at
+    // startup from [hypr]; an in-place swap can retune them but not create
+    // or replace them. Restart when the change needs that.
+    {
+        const auto watchers = [](const std::optional<HyprConfig>& h) {
+            return h ? std::make_tuple(h->enabled, h->window_source, h->events_socket,
+                                       h->shortcuts_overlay_preset_index >= 0)
+                     : std::make_tuple(false, std::string{}, std::string{}, false);
+        };
+        bool same = false;
+        {
+            std::lock_guard<std::mutex> guard(engine_mutex_);
+            same = watchers(hypr_) == watchers(fresh.hypr);
+        }
+        if (!same) {
+            config_changed_.store(true);
+            loop_cv_.notify_all();
+            return "Window switching or the shortcut overlay changed; restarting to apply it.";
+        }
+    }
+
     std::string profile_to_apply;
     std::size_t layer_count = 0;
     std::optional<HyprConfig> observed;
@@ -623,7 +670,7 @@ std::string Runtime::describeStatus() {
     out << "brightness: " << brightness_.load() << "%\n";
     if (temporary_profile_active_) {
         const auto left = std::chrono::duration_cast<std::chrono::seconds>(
-                              temporary_profile_expiry_ - std::chrono::steady_clock::now())
+                              temporary_profile_expiry_ - BootClock::now())
                               .count();
         out << "hold:      " << std::max<long long>(0, left) << "s, then "
             << (revert_profile_.empty() ? "default" : revert_profile_) << '\n';
@@ -709,7 +756,7 @@ std::string Runtime::cmdProfile(const std::string& args) {
             if (hold.count() > 0) {
                 temporary_profile_active_ = true;
                 revert_profile_ = previous;
-                temporary_profile_expiry_ = std::chrono::steady_clock::now() + hold;
+                temporary_profile_expiry_ = BootClock::now() + hold;
             } else {
                 temporary_profile_active_ = false;
                 revert_profile_.clear();
@@ -731,7 +778,7 @@ void Runtime::expireTemporaryProfileIfDue() {
     {
         std::lock_guard<std::mutex> guard(engine_mutex_);
         if (!temporary_profile_active_ ||
-            std::chrono::steady_clock::now() < temporary_profile_expiry_) {
+            BootClock::now() < temporary_profile_expiry_) {
             return;
         }
         temporary_profile_active_ = false;

@@ -91,6 +91,25 @@ systemctl --user daemon-reload
 systemctl --user enable --now sinodragon
 ```
 
+The unit is wanted by `graphical-session.target`. If you enabled an older copy
+that was wanted by `default.target`, `systemctl --user reenable sinodragon`
+moves it.
+
+The daemon is built to be started early and left alone:
+
+- **No compositor yet.** With `window_source = "auto"` it looks every second
+  for a minute, then stays on `default_profile` and checks every 30 s. It
+  finds the compositor's socket in `$XDG_RUNTIME_DIR` even when systemd started
+  it before the compositor exported `NIRI_SOCKET` and friends.
+- **No keyboard yet.** It starts anyway and opens the keyboard when it appears.
+  `sinoctl status` shows `disconnected, retrying` meanwhile.
+- **Broken config.** It reports the error and waits for the file to change
+  instead of exiting into a systemd restart loop.
+- **Unplug, replug, suspend.** The keyboard handle is reopened, the frame is
+  re-sent (static profiles included), and input devices are rescanned every
+  few seconds, so reactive effects, games and the shortcut overlay come back
+  on their own.
+
 ---
 
 ## Running it
@@ -594,6 +613,12 @@ niri is worth one note: it reports focus changes as a bare window id, so the
 backend keeps its own table of open windows to resolve them. That table is
 rebuilt from scratch whenever niri restarts, so restarting the compositor does
 not need the daemon restarted with it.
+
+The socket path itself is resolved on every reconnect: the environment
+variable when it points at a live socket, otherwise the newest live
+`niri.*.sock`, `hypr/*/.socket2.sock` or `sway-ipc.*.sock` in
+`$XDG_RUNTIME_DIR`. That covers a daemon started before the compositor and a
+compositor restarted under a new pid or instance signature.
 
 ### A note on KDE and GNOME
 

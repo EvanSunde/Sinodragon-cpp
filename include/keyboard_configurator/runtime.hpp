@@ -10,6 +10,7 @@
 #include <thread>
 #include <vector>
 
+#include "keyboard_configurator/boot_clock.hpp"
 #include "keyboard_configurator/chroma_state.hpp"
 #include "keyboard_configurator/config_loader.hpp"
 #include "keyboard_configurator/effect_engine.hpp"
@@ -123,7 +124,8 @@ public:
 
 private:
     void renderLoop();
-    void renderAndPush(double time_seconds);
+    // False when the device did not take the frame (unplugged, resetting).
+    bool renderAndPush(double time_seconds);
 
     // Nudges the render thread. Takes no lock so it is safe to call from
     // anywhere, including while engine_mutex_ is held.
@@ -228,7 +230,9 @@ private:
     // switches (they only update where we revert to), then go back.
     bool temporary_profile_active_{false};
     std::string revert_profile_;
-    std::chrono::steady_clock::time_point temporary_profile_expiry_{};
+    // Boot time, so a hold counts time spent suspended: "for 1h" means an hour
+    // on the clock on the wall, not an hour of the machine being awake.
+    BootClock::time_point temporary_profile_expiry_{};
     std::vector<std::size_t> current_draw_list_;
     std::vector<std::vector<bool>> current_masks_;
 

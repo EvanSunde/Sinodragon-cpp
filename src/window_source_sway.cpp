@@ -33,14 +33,16 @@ constexpr std::uint32_t kTypeSubscribe = 2;
 // Event replies have the high bit set; 3 is the window event.
 constexpr std::uint32_t kEventWindow = 0x80000003u;
 
+// $SWAYSOCK / $I3SOCK when live, else a live sway socket in the runtime dir
+// (the daemon may have started before sway, or outlived a restart of it).
 std::string socketPath() {
     for (const char* name : {"SWAYSOCK", "I3SOCK"}) {
         const char* value = std::getenv(name);
-        if (value != nullptr && *value != '\0') {
+        if (value != nullptr && *value != '\0' && socketIsLive(value)) {
             return std::string(value);
         }
     }
-    return {};
+    return newestLiveSocket(matchingEntries(runtimeDir(), "sway-ipc.", ".sock"));
 }
 
 bool writeAll(int fd, const void* data, std::size_t size) {

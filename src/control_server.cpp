@@ -3,15 +3,18 @@
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/un.h>
 #include <unistd.h>
 
 #include <cerrno>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <iostream>
 #include <string>
+#include <thread>
 
 #include "keyboard_configurator/runtime.hpp"
 
@@ -147,22 +150,39 @@ void ControlServer::acceptLoop() {
         pollfd listener{listen_fd_, POLLIN, 0};
         const int ready = ::poll(&listener, 1, kAcceptPollMs);
         if (ready < 0) {
-            if (errno == EINTR) {
-                continue;
+            if (errno != EINTR) {
+                std::cerr << "[Control] poll failed: " << std::strerror(errno) << "; retrying.\n";
+                std::this_thread::sleep_for(std::chrono::milliseconds(kAcceptPollMs));
             }
-            break;
+            continue;
         }
         if (ready == 0) {
             continue;  // timed out; re-check stop_
         }
 
-        const int client_fd = ::accept(listen_fd_, nullptr, nullptr);
+        const int client_fd = ::accept4(listen_fd_, nullptr, nullptr, SOCK_CLOEXEC);
         if (client_fd < 0) {
-            if (errno == EINTR || errno == EAGAIN) {
+            const int err = errno;
+            if (err == EINTR || err == EAGAIN || err == ECONNABORTED) {
                 continue;
             }
-            break;
+            if (err == EBADF || err == EINVAL || err == ENOTSOCK) {
+                std::cerr << "[Control] Listening socket is gone (" << std::strerror(err)
+                          << "); sinoctl will not reach this daemon until it restarts.\n";
+                break;
+            }
+            // Out of file descriptors or memory, usually briefly. Giving up
+            // here used to leave the daemon running but deaf to sinoctl.
+            std::cerr << "[Control] accept failed: " << std::strerror(err) << "; retrying.\n";
+            std::this_thread::sleep_for(std::chrono::milliseconds(kAcceptPollMs));
+            continue;
         }
+        // Commands are served one at a time, so a client that stops reading
+        // its replies must not be able to wedge the server (or shutdown,
+        // which joins this thread): writes give up after a while.
+        timeval send_timeout{};
+        send_timeout.tv_sec = kClientIdleTimeoutMs / 1000;
+        ::setsockopt(client_fd, SOL_SOCKET, SO_SNDTIMEO, &send_timeout, sizeof(send_timeout));
         serveConnection(client_fd);
         ::close(client_fd);
     }

@@ -47,6 +47,7 @@ add_library(sinodragon_core STATIC
     src/types.cpp
     src/key_activity.cpp
     src/key_activity_watcher.cpp
+    src/input_devices.cpp
     src/preset_registry.cpp
     src/static_color_preset.cpp
     src/rainbow_wave_preset.cpp

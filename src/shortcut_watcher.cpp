@@ -9,25 +9,22 @@
 #include <algorithm>
 #include <vector>
 
-#include <libevdev/libevdev.h>
+#include <linux/input-event-codes.h>
 
 #include "keyboard_configurator/runtime.hpp"
 #include "keyboard_configurator/keyboard_model.hpp"
 
 namespace kb::cfg {
 
-namespace {
-static inline bool is_ctrl(int code) { return code == KEY_LEFTCTRL || code == KEY_RIGHTCTRL; }
-static inline bool is_shift(int code) { return code == KEY_LEFTSHIFT || code == KEY_RIGHTSHIFT; }
-static inline bool is_alt(int code) { return code == KEY_LEFTALT || code == KEY_RIGHTALT; }
-static inline bool is_super(int code) { return code == KEY_LEFTMETA || code == KEY_RIGHTMETA; }
-}
-
 ShortcutWatcher::ShortcutWatcher(const KeyboardModel& model,
                                  Runtime& runtime,
                                  const HyprConfig& hypr,
                                  std::size_t key_count)
-    : model_(model), runtime_(runtime), hypr_(hypr), key_count_(key_count) {
+    : model_(model),
+      runtime_(runtime),
+      hypr_(hypr),
+      key_count_(key_count),
+      devices_("[Shortcut]", "the shortcut overlay will not respond") {
     compileShortcuts();
 }
 
@@ -70,7 +67,7 @@ void ShortcutWatcher::start() {
     if (!overlay_valid_) return;
     if (thread_.joinable()) return;
     stop_.store(false);
-    openDevices();
+    devices_.rescan();
     thread_ = std::thread(&ShortcutWatcher::runLoop, this);
 }
 
@@ -79,7 +76,7 @@ void ShortcutWatcher::stop() {
     if (thread_.joinable()) {
         thread_.join();
     }
-    closeDevices();
+    devices_.closeAll();
 }
 
 bool ShortcutWatcher::setActiveWindow(const std::string& window_class, const std::string& title) {
@@ -98,92 +95,21 @@ bool ShortcutWatcher::setActiveWindow(const std::string& window_class, const std
     return engaged_;
 }
 
-void ShortcutWatcher::openDevices() {
-    devices_.clear();
-    const std::filesystem::path by_path("/dev/input/by-path");
-    std::error_code ec;
-    if (!std::filesystem::exists(by_path, ec)) return;
-
-    std::size_t found = 0;
-    std::size_t permission_denied = 0;
-    for (auto& entry : std::filesystem::directory_iterator(by_path, ec)) {
-        if (ec) break;
-        if (!entry.is_symlink(ec) && !entry.is_regular_file(ec)) continue;
-        const auto name = entry.path().filename().string();
-        if (name.find("-kbd") == std::string::npos) continue;
-        ++found;
-
-        std::filesystem::path real = std::filesystem::read_symlink(entry.path(), ec);
-        std::filesystem::path node = real.empty() ? entry.path() : (entry.path().parent_path() / real);
-
-        int fd = ::open(node.c_str(), O_RDONLY | O_NONBLOCK);
-        if (fd < 0) {
-            if (errno == EACCES || errno == EPERM) ++permission_denied;
-            continue;
-        }
-
-        libevdev* dev = nullptr;
-        if (libevdev_new_from_fd(fd, &dev) != 0) {
-            ::close(fd);
-            continue;
-        }
-        devices_.push_back({fd, dev});
-    }
-
-    if (devices_.empty() && found > 0 && permission_denied > 0) {
-        std::cerr << "[Shortcut] Found " << found
-                  << " keyboard(s) but permission was denied on all of them; the shortcut overlay "
-                     "will not respond.\n"
-                     "          Install packaging/70-sinodragon.rules (see the README) to run "
-                     "without sudo.\n";
-    }
-}
-
-void ShortcutWatcher::closeDevices() {
-    for (auto& d : devices_) {
-        if (d.dev) {
-            libevdev_free(d.dev);
-            d.dev = nullptr;
-        }
-        if (d.fd >= 0) {
-            ::close(d.fd);
-            d.fd = -1;
-        }
-    }
-    devices_.clear();
-}
-
 void ShortcutWatcher::runLoop() {
     updateActiveShortcutFromClass();
     applyMaskForMods(0);
 
     while (!stop_.load()) {
+        // Events only matter for keeping libevdev's key state current; the
+        // modifier mask is then read back from that state rather than tracked
+        // by hand, so an unplugged keyboard or a release lost in a buffer
+        // overflow cannot leave a modifier stuck "held" and the overlay up.
+        devices_.poll([](const input_event&) {});
         int combined = 0;
-        for (auto& d : devices_) {
-            if (!d.dev) continue;
-            while (true) {
-                input_event ev{};
-                int rc = libevdev_next_event(d.dev, LIBEVDEV_READ_FLAG_NORMAL, &ev);
-                if (rc == 0) {
-                    if (ev.type == EV_KEY) {
-                        if (is_ctrl(ev.code)) {
-                            if (ev.value) d.mask |= 1; else d.mask &= ~1;
-                        } else if (is_shift(ev.code)) {
-                            if (ev.value) d.mask |= 2; else d.mask &= ~2;
-                        } else if (is_alt(ev.code)) {
-                            if (ev.value) d.mask |= 4; else d.mask &= ~4;
-                        } else if (is_super(ev.code)) {
-                            if (ev.value) d.mask |= 8; else d.mask &= ~8;
-                        }
-                    }
-                } else if (rc == -EAGAIN || rc == LIBEVDEV_READ_STATUS_SYNC || rc == -EINTR) {
-                    break;
-                } else {
-                    break;
-                }
-            }
-            combined |= d.mask;
-        }
+        if (devices_.anyKeyDown(KEY_LEFTCTRL) || devices_.anyKeyDown(KEY_RIGHTCTRL)) combined |= 1;
+        if (devices_.anyKeyDown(KEY_LEFTSHIFT) || devices_.anyKeyDown(KEY_RIGHTSHIFT)) combined |= 2;
+        if (devices_.anyKeyDown(KEY_LEFTALT) || devices_.anyKeyDown(KEY_RIGHTALT)) combined |= 4;
+        if (devices_.anyKeyDown(KEY_LEFTMETA) || devices_.anyKeyDown(KEY_RIGHTMETA)) combined |= 8;
         if (combined != mods_.load()) {
             mods_.store(combined);
             applyMaskForMods(combined);

@@ -8,10 +8,8 @@
 #include <unordered_map>
 #include <vector>
 
-// Forward declaration for the input library struct
-struct libevdev;
-
 #include "keyboard_configurator/config_loader.hpp"
+#include "keyboard_configurator/input_devices.hpp"
 
 namespace kb::cfg {
 
@@ -68,18 +66,11 @@ private:
     std::atomic<int> mods_{0};
     bool engaged_{false};
 
-    // Input Devices
-    struct Device {
-        int fd{-1};
-        struct libevdev* dev{nullptr};
-        int mask{0};
-    };
-    std::vector<Device> devices_;
+    // Keyboards to read modifiers from, rescanned as they come and go.
+    InputDeviceSet devices_;
 
     // Internal Helper Methods
     void runLoop();
-    void openDevices();
-    void closeDevices();
 
     void compileShortcuts();
     void updateActiveShortcutFromClass();

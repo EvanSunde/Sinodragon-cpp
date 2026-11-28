@@ -13,6 +13,7 @@
 #include <cstring>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "keyboard_configurator/window_source.hpp"
 
@@ -30,8 +31,30 @@ std::string envOr(const char* key, const char* fallback) {
 
 }  // namespace
 
+// The event socket for $HYPRLAND_INSTANCE_SIGNATURE when it is live; else any
+// live instance's socket under $XDG_RUNTIME_DIR/hypr, for a daemon that
+// started before Hyprland or outlived a restart of it (each instance gets a
+// new signature).
+std::string discoverHyprlandSocket() {
+    const std::string signature = envOr("HYPRLAND_INSTANCE_SIGNATURE", "");
+    const std::string base = runtimeDir() + "/hypr";
+    if (!signature.empty()) {
+        for (const std::string& dir : {base, std::string("/tmp/hypr")}) {
+            const std::string path = dir + "/" + signature + "/.socket2.sock";
+            if (socketIsLive(path)) {
+                return path;
+            }
+        }
+    }
+    std::vector<std::string> candidates;
+    for (const auto& instance : matchingEntries(base, "", "")) {
+        candidates.push_back(instance + "/.socket2.sock");
+    }
+    return newestLiveSocket(candidates);
+}
+
 bool hyprlandAvailable() {
-    return !envOr("HYPRLAND_INSTANCE_SIGNATURE", "").empty();
+    return !discoverHyprlandSocket().empty();
 }
 
 class HyprlandWindowSource : public WindowSource {
@@ -49,8 +72,7 @@ public:
         }
         callback_ = std::move(callback);
         stop_.store(false);
-        thread_ = std::thread(&HyprlandWindowSource::runLoop, this,
-                              events_socket_.empty() ? autoDetectSocket() : events_socket_);
+        thread_ = std::thread(&HyprlandWindowSource::runLoop, this);
     }
 
     void stop() override {
@@ -60,17 +82,6 @@ public:
         }
     }
 
-    static std::string autoDetectSocket() {
-        const std::string signature = envOr("HYPRLAND_INSTANCE_SIGNATURE", "");
-        if (signature.empty()) {
-            return {};
-        }
-        const std::string runtime_dir = envOr("XDG_RUNTIME_DIR", "");
-        if (!runtime_dir.empty()) {
-            return runtime_dir + "/hypr/" + signature + "/.socket2.sock";
-        }
-        return "/tmp/hypr/" + signature + "/.socket2.sock";
-    }
 
 private:
     static int connectSocket(const std::string& path) {
@@ -114,9 +125,11 @@ private:
         }
     }
 
-    void runLoop(std::string socket_path) {
+    void runLoop() {
         while (!stop_.load()) {
-            const int fd = connectSocket(socket_path);
+            // Resolved per attempt: a restarted Hyprland has a new signature.
+            const int fd = connectSocket(events_socket_.empty() ? discoverHyprlandSocket()
+                                                                : events_socket_);
             if (fd < 0) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(1000));
                 continue;

@@ -1,5 +1,8 @@
 #include <chrono>
+#include <cstdio>
 #include <exception>
+#include <filesystem>
+#include <optional>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -91,9 +94,54 @@ void waitForShutdown(const Runtime& runtime) {
     }
 }
 
+// A config that does not parse is fatal for an interactive run, but a daemon
+// that exits on it just gets restarted into the same error every few seconds
+// by systemd. So the daemon says what is wrong and waits for the file to
+// change (checking at least every 30 s), then tries again. Empty only when a
+// shutdown was requested while waiting.
+std::optional<RuntimeConfig> loadConfigOrWait(const ConfigLoader& loader, const std::string& path,
+                                              bool wait_on_error) {
+    namespace fs = std::filesystem;
+    for (;;) {
+        try {
+            return loader.loadFromFile(path);
+        } catch (const std::exception& ex) {
+            if (!wait_on_error) {
+                throw;
+            }
+            std::cerr << "[Main] Cannot load the config: " << ex.what() << "\n"
+                      << "       Waiting for " << (path.empty() ? "it" : path)
+                      << " to be fixed; the keyboard is left as it is.\n";
+        }
+
+        std::error_code before_ec;
+        const auto before = fs::last_write_time(path, before_ec);
+        const auto give_up = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        while (!shutdownRequested() && std::chrono::steady_clock::now() < give_up) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            std::error_code now_ec;
+            const auto now = fs::last_write_time(path, now_ec);
+            if (static_cast<bool>(now_ec) != static_cast<bool>(before_ec) ||
+                (!now_ec && now != before)) {
+                // Let an editor finish writing before reading it.
+                std::this_thread::sleep_for(std::chrono::milliseconds(300));
+                break;
+            }
+        }
+        if (shutdownRequested()) {
+            return std::nullopt;
+        }
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
+    // Under systemd stdout is a pipe, which C stdio fully buffers: log lines
+    // such as "Reconnected" then reached the journal only when the daemon
+    // exited, stamped with the wrong time. Line buffering fixes both.
+    std::setvbuf(stdout, nullptr, _IOLBF, 0);
+
     const AppOptions options = parseArgs(argc, argv);
 
     if (!options.valid) {
@@ -138,11 +186,18 @@ int main(int argc, char** argv) {
         }
 
         while (true) {
-            Runtime runtime(loader.loadFromFile(options.config_path), options.config_path, loader);
-
-            if (!runtime.connect()) {
-                throw std::runtime_error("Failed to connect to device after retries");
+            std::optional<RuntimeConfig> config =
+                loadConfigOrWait(loader, options.config_path, options.daemon);
+            if (!config) {
+                std::cout << "[Main] Signal " << shutdownSignal() << "; shutting down.\n";
+                break;
             }
+            Runtime runtime(std::move(*config), options.config_path, loader);
+
+            // Not fatal: the runtime keeps trying from its render thread, so a
+            // keyboard plugged in later (or slow to enumerate at boot) lights
+            // up without a restart.
+            runtime.connect();
 
             runtime.start();
 
@@ -173,7 +228,7 @@ int main(int argc, char** argv) {
 
                 windows = createWindowSource(hypr_config.window_source, hypr_config.events_socket);
                 if (windows) {
-                    std::cout << "[Window] Using the " << windows->id() << " backend.\n";
+                    std::cout << "[Window] Focus source: " << windows->id() << ".\n";
                     windows->start([&runtime, watcher = shortcuts.get()](const WindowInfo& info) {
                         // Always update the base profile. While a modifier is
                         // held the runtime stores it under the overlay instead

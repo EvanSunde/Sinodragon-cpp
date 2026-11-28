@@ -28,6 +28,20 @@ public:
     virtual void stop() = 0;
 };
 
+// Socket discovery that does not trust the daemon's own environment. A daemon
+// started by systemd before the compositor (or one that outlived a compositor
+// restart) has a stale or empty $NIRI_SOCKET / $HYPRLAND_INSTANCE_SIGNATURE /
+// $SWAYSOCK, so each backend falls back to looking in $XDG_RUNTIME_DIR for a
+// socket that is actually accepting connections. Empty when there is none.
+[[nodiscard]] std::string runtimeDir();
+[[nodiscard]] bool socketIsLive(const std::string& path);
+// Newest live socket among `candidates` (by modification time).
+[[nodiscard]] std::string newestLiveSocket(const std::vector<std::string>& candidates);
+// Entries of `dir` named <prefix>*<suffix>, as full paths.
+[[nodiscard]] std::vector<std::string> matchingEntries(const std::string& dir,
+                                                       const std::string& prefix,
+                                                       const std::string& suffix);
+
 // True when this backend's compositor appears to be the one running.
 [[nodiscard]] bool hyprlandAvailable();
 [[nodiscard]] bool niriAvailable();
@@ -38,9 +52,11 @@ public:
 [[nodiscard]] std::vector<std::string> availableWindowSources();
 
 // `preferred` comes from `[hypr] window_source`; "auto" (or empty) picks the
-// first backend whose compositor is actually present. Returns nullptr when
-// nothing matches, which is not fatal -- the daemon simply stops switching
-// profiles by window and can still be driven through sinoctl.
+// first backend whose compositor is actually present. When none is present yet
+// -- the usual case for a daemon started at login before the compositor -- it
+// returns a source that keeps looking and hands over to the right backend once
+// one appears. Returns nullptr only for "none"/"off" or an X11 request in a
+// build without X11.
 [[nodiscard]] std::unique_ptr<WindowSource> createWindowSource(const std::string& preferred,
                                                                const std::string& events_socket);
 

@@ -43,9 +43,15 @@ namespace {
 // this is far above anything legitimate.
 constexpr std::size_t kMaxPendingBytes = 4u * 1024u * 1024u;
 
+// $NIRI_SOCKET when it is live. Otherwise -- the daemon started before niri,
+// or niri restarted under a new pid, which is part of the socket's name --
+// whichever niri socket in the runtime dir is accepting connections.
 std::string socketPath() {
     const char* value = std::getenv("NIRI_SOCKET");
-    return (value != nullptr) ? std::string(value) : std::string{};
+    if (value != nullptr && *value != '\0' && socketIsLive(value)) {
+        return std::string(value);
+    }
+    return newestLiveSocket(matchingEntries(runtimeDir(), "niri.", ".sock"));
 }
 
 bool writeAll(int fd, const void* data, std::size_t size) {

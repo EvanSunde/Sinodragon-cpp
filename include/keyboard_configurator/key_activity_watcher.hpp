@@ -6,8 +6,7 @@
 #include <thread>
 #include <vector>
 
-struct libevdev;
-
+#include "keyboard_configurator/input_devices.hpp"
 #include "keyboard_configurator/key_activity.hpp"
 #include "keyboard_configurator/keyboard_model.hpp"
 
@@ -26,18 +25,12 @@ private:
     const KeyboardModel& model_;
     KeyActivityProviderPtr provider_;
 
-    struct DevHandle {
-        int fd{-1};
-        libevdev* dev{nullptr};
-    };
-
-    std::vector<DevHandle> devices_;
+    // Declared before the thread so it outlives it on destruction.
+    InputDeviceSet devices_;
     std::atomic<bool> stop_{false};
     std::thread thread_;
 
     void runLoop();
-    void openDevices();
-    void closeDevices();
 };
 
 }  // namespace kb::cfg

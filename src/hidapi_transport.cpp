@@ -155,12 +155,13 @@ bool HidapiTransport::reconnectLocked(const KeyboardModel& model) {
     if (!backoff_.ready()) {
         return false;
     }
+    const int attempts = backoff_.attempts() + 1;  // openLocked resets the count
     if (!openLocked(model)) {
         backoff_.recordFailure();
         return false;
     }
-    std::cout << "[HidapiTransport] Reconnected to " << model.name() << " after "
-              << backoff_.attempts() << " attempt(s)\n";
+    std::cout << "[HidapiTransport] Reconnected to " << model.name() << " after " << attempts
+              << " attempt(s)\n";
     reported_disconnect_ = false;
     return true;
 }
