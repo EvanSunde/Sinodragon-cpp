@@ -645,6 +645,7 @@ RuntimeConfig ConfigLoader::loadFromFile(const std::string& path,
     config.theme_source = theme.source();
     config.theme_used = theme_used;
     config.theme_colors = theme.ledColors();
+    config.theme = std::make_shared<Theme>(theme);
     config.warnings = std::move(warnings);
     return config;
 }

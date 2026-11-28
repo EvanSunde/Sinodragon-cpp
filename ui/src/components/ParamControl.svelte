@@ -4,6 +4,7 @@
   import Icon from './Icon.svelte';
   import Info from './Info.svelte';
   import { app } from '../lib/state.svelte.js';
+  import { cssColor, isToken, themeColors } from '../lib/theme.js';
 
   let { p, value, set, has = true, errors = [], effect = null, params = {}, onpick = null } = $props();
 
@@ -42,6 +43,7 @@
     return Number(n).toFixed(dec);
   }
   let dragFrom = -1;
+  let pick = $state(-1);
 </script>
 
 <div class="param" class:err={!!err} class:changed={!isDefault}>
@@ -80,25 +82,36 @@
     </button>
   {:else if p.type === 'color'}
     <div class="color-row">
-      <label class="swatch" style="background:{/^#[0-9a-f]{6}$/i.test(v) ? v : '#000'}">
-        <input type="color" value={/^#[0-9a-f]{6}$/i.test(v) ? v : '#000000'} aria-label="{p.key} colour picker"
+      <label class="swatch" class:token={isToken(v)} style="background:{cssColor(v)}" title={isToken(v) ? `${v}: follows your wallpaper` : v}>
+        <input type="color" value={cssColor(v)} aria-label="{p.key} colour picker"
           oninput={(e) => set(e.currentTarget.value, true)} />
       </label>
       <input {id} class="input mono" class:invalid={!!err} value={v} spellcheck="false"
         oninput={(e) => set(e.currentTarget.value.trim(), true)} />
     </div>
+    {#if themeColors().length}
+      <div class="tokens" role="group" aria-label="Wallpaper colours for {p.key}">
+        {#each themeColors() as t (t.name)}
+          <button type="button" class="tok" class:on={v === '@' + t.name} style="background:{t.hex}" title="@{t.name} ({t.hex}): follows your wallpaper"
+            aria-label="Use wallpaper colour @{t.name}" onclick={() => set('@' + t.name, false)}></button>
+        {/each}
+        <span class="faint tokhint">wallpaper</span>
+      </div>
+    {/if}
   {:else if p.type === 'colors'}
     {@const list = asList(v)}
     <div class="palette" role="list" aria-label="{p.key} palette">
-      <div class="grad" title="Blended in OKLab, as the keyboard blends it" style="background:linear-gradient(90deg in oklab,{list.filter((c) => /^#[0-9a-f]{6}$/i.test(c)).join(',') || '#000,#000'})"></div>
+      <div class="grad" title="Blended in OKLab, as the keyboard blends it" style="background:linear-gradient(90deg in oklab,{list.map((c) => cssColor(c, '')).filter(Boolean).join(',') || '#000,#000'})"></div>
       <div class="sw-row">
         {#each list as c, i (i + c)}
           <div class="pal-item" role="listitem" draggable="true"
             ondragstart={() => (dragFrom = i)}
             ondragover={(e) => e.preventDefault()}
             ondrop={() => { if (dragFrom < 0 || dragFrom === i) return; const n = [...list]; const [m] = n.splice(dragFrom, 1); n.splice(i, 0, m); set(n, false); dragFrom = -1; }}>
-            <label class="swatch big" class:bad={!/^#[0-9a-f]{6}$/i.test(c)} style="background:{c}" title="{c} — drag to reorder">
-              <input type="color" value={/^#[0-9a-f]{6}$/i.test(c) ? c : '#000000'} aria-label="Colour {i + 1}"
+            <label class="swatch big" class:token={isToken(c)} class:bad={!/^#[0-9a-f]{6}$/i.test(c) && !isToken(c)} class:picked={pick === i}
+              style="background:{cssColor(c)}" title="{c}{isToken(c) ? ' (follows your wallpaper)' : ''}. Drag to reorder.">
+              <input type="color" value={cssColor(c)} aria-label="Colour {i + 1}"
+                onfocus={() => (pick = i)}
                 oninput={(e) => { const n = [...list]; n[i] = e.currentTarget.value; set(n, true); }} />
             </label>
             {#if list.length > 1}
@@ -108,6 +121,16 @@
         {/each}
         <button class="swatch big add" type="button" aria-label="Add colour" onclick={() => set([...list, list[list.length - 1] || '#ffffff'], false)}><Icon name="plus" size={14} /></button>
       </div>
+      {#if themeColors().length}
+        <div class="tokens" role="group" aria-label="Wallpaper colours for {p.key}">
+          {#each themeColors() as t (t.name)}
+            <button type="button" class="tok" style="background:{t.hex}" title="@{t.name} ({t.hex}): {pick >= 0 && pick < list.length ? `replaces colour ${pick + 1}` : 'adds it'}"
+              aria-label="Use wallpaper colour @{t.name}"
+              onclick={() => { const n = [...list]; if (pick >= 0 && pick < n.length) n[pick] = '@' + t.name; else n.push('@' + t.name); set(n, false); }}></button>
+          {/each}
+          <span class="faint tokhint">{pick >= 0 && pick < list.length ? `wallpaper → colour ${pick + 1}` : 'wallpaper: click a swatch first to replace it'}</span>
+        </div>
+      {/if}
     </div>
   {:else if p.type === 'enum' && p.open}
     {@const opts = (p.options || []).map((o) => (typeof o === 'string' ? o : o.value))}
@@ -190,6 +213,13 @@
   .swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
   .swatch.big { width: 34px; height: 34px; }
   .swatch.bad { outline: 2px solid var(--err); }
+  .swatch.token::after { content: '@'; position: absolute; right: 2px; bottom: 0; font-size: 10px; font-weight: 800; color: #fff; text-shadow: 0 0 2px #000; pointer-events: none; }
+  .swatch.picked { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .tokens { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .tok { width: 18px; height: 18px; border-radius: 5px; border: 1px solid var(--line-2); padding: 0; cursor: pointer; }
+  .tok:hover { transform: scale(1.15); }
+  .tok.on { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .tokhint { font-size: 11px; margin-left: 4px; }
   .swatch.add { display: grid; place-items: center; background: var(--panel-2); color: var(--text-2); border-style: dashed; }
   .palette { display: grid; gap: 8px; }
   .grad { height: 10px; border-radius: 6px; border: 1px solid var(--line); }

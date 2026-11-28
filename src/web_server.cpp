@@ -25,6 +25,7 @@
 #include "keyboard_configurator/device_transport.hpp"
 #include "keyboard_configurator/effect_engine.hpp"
 #include "keyboard_configurator/runtime.hpp"
+#include "keyboard_configurator/theme.hpp"
 #include "sinodragon_ui_assets.hpp"
 
 #include <libevdev/libevdev.h>
@@ -604,6 +605,7 @@ WebServer::Response WebServer::api(const Request& request, Runtime& runtime) {
         return jsonResponse(result, ok ? 200 : 422);
     }
     if (p == "/api/preview") return preview(body, runtime);
+    if (p == "/api/palettes") return palettes(body, runtime);
     if (p == "/api/test-press") {
         // A synthetic keypress, so a reaction can be previewed without typing.
         // It goes through the same bus as real presses, so the keyboard and
@@ -753,6 +755,7 @@ Value WebServer::statusJson(Runtime& runtime) {
     input["devices"] = devices;
     s["input"] = input;
     s["ui_port"] = Value(port_);
+    s["theme"] = runtime.themeJson();
     return s;
 }
 
@@ -833,6 +836,26 @@ Value WebServer::validateModel(const Value& model, Runtime& runtime, bool run_lo
         if (!now.isNull() && now == at(current, issue.path)) {
             issue.warning = true;
             issue.message += " It is already in your config and loads, so it does not block saving.";
+        }
+    }
+    // A wallpaper colour that does not exist falls back to @accent in the
+    // loader: worth a note, not a blocker.
+    {
+        const auto theme = runtime.theme();
+        for (const auto& [name, prof] : model["profiles"].object()) {
+            const auto& layers = prof["layers"].array();
+            for (std::size_t i = 0; i < layers.size(); ++i) {
+                for (const auto& [key, v] : layers[i]["params"].object()) {
+                    const std::string text = configmodel::paramToString(v);
+                    if (!Theme::hasToken(text)) continue;
+                    std::vector<std::string> unknown;
+                    (void)theme->resolve(text, &unknown);
+                    for (const auto& u : unknown) {
+                        issues.push_back({"profiles." + name + ".layers." + std::to_string(i) + ".params." + key,
+                                          "There is no wallpaper colour @" + u + "; @accent is used instead.", true, 0});
+                    }
+                }
+            }
         }
     }
     const bool errors = std::any_of(issues.begin(), issues.end(), [](const auto& i) { return !i.warning; });
@@ -944,6 +967,65 @@ WebServer::Response WebServer::save(const Value& body, Runtime& runtime) {
     return jsonResponse(out);
 }
 
+// Colour sets generated from the wallpaper for one effect: one per harmony
+// (or just the one asked for), all from the same seed so a set can be found
+// again. Values are typed by the effect's schema, ready to drop into a layer.
+WebServer::Response WebServer::palettes(const Value& body, Runtime& runtime) {
+    const std::string effect = body["effect"].str();
+    const EffectSchema* schema = schemaFor(effect);
+    if (schema == nullptr) return error(422, "Unknown effect \"" + effect + "\".");
+    unsigned seed = static_cast<unsigned>(body["seed"].asNumber(-1));
+    if (!body["seed"].isNumber()) {
+        static std::mt19937 rng{std::random_device{}()};
+        seed = std::uniform_int_distribution<unsigned>(1, 99999)(rng);
+    }
+    const std::string lead = body["lead"].str("primary");
+    std::vector<std::string> harmonies;
+    if (body["harmony"].isString()) {
+        harmonies.push_back(body["harmony"].asString());
+    } else {
+        for (const auto& h : Theme::harmonies()) {
+            if (h != "random") harmonies.push_back(h);
+        }
+    }
+    const auto theme = runtime.theme();
+    Value list{json::Array{}};
+    for (const auto& harmony : harmonies) {
+        if (std::find(Theme::harmonies().begin(), Theme::harmonies().end(), harmony) == Theme::harmonies().end()) {
+            return error(422, "Unknown harmony \"" + harmony + "\".");
+        }
+        Value values;
+        for (const auto& [key, text] : theme->variation(harmony, seed).palette(effect, lead)) {
+            const ParamSpec* spec = nullptr;
+            for (const auto& p : schema->params) {
+                if (p.key == key) spec = &p;
+            }
+            if (spec != nullptr && spec->type == ParamSpec::Type::ColorList) {
+                Value arr{json::Array{}};
+                std::stringstream ss(text);
+                for (std::string item; std::getline(ss, item, ',');) arr.push(Value(trim(item)));
+                values[key] = arr;
+            } else if (spec != nullptr && (spec->type == ParamSpec::Type::Float || spec->type == ParamSpec::Type::Int)) {
+                try {
+                    values[key] = Value(std::stod(text));
+                } catch (...) {
+                    values[key] = Value(text);
+                }
+            } else {
+                values[key] = Value(text);
+            }
+        }
+        Value entry;
+        entry["harmony"] = Value(harmony);
+        entry["values"] = values.isNull() ? Value(json::Object{}) : values;
+        list.push(entry);
+    }
+    Value out;
+    out["seed"] = Value(seed);
+    out["palettes"] = list;
+    return jsonResponse(out);
+}
+
 WebServer::Response WebServer::preview(const Value& body, Runtime& runtime) {
     const std::string client = body["client"].str();
     const std::string id = body["id"].str();
@@ -953,7 +1035,8 @@ WebServer::Response WebServer::preview(const Value& body, Runtime& runtime) {
     const bool remove = body["remove"].asBool(false) || body["clear"].asBool(false);
     if (!remove) {
         try {
-            stack = configmodel::buildStack(body["layers"], body["zones"], runtime.model(), loader_.registry());
+            stack = configmodel::buildStack(body["layers"], body["zones"], runtime.model(), loader_.registry(),
+                                            runtime.theme().get());
         } catch (const std::exception& ex) {
             return error(422, ex.what());
         }

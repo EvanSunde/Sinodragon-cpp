@@ -105,34 +105,42 @@ export async function activate(name) {
   }
 }
 
-// Vary the selected layer's numbers and colours within sensible ranges.
-export function randomize(profile, index) {
+// Vary the selected layer within sensible ranges. Colours come from a fresh
+// palette generated from the wallpaper (any harmony), so a roll always suits
+// the desktop; numbers stay in the middle of their ranges.
+export async function randomize(profile, index) {
   const layer = app.draft.profiles[profile]?.layers[index];
   const eff = app.effects.find((e) => e.id === layer?.type);
   if (!eff) return;
+  let palette = {};
+  let seed = null;
+  try {
+    const res = await backend.palettes(eff.id, { harmony: 'random' });
+    palette = res.palettes?.[0]?.values ?? {};
+    seed = res.seed;
+  } catch {
+    // No palette (daemon too old or busy): numbers only.
+  }
   const rnd = (a, b) => a + Math.random() * (b - a);
-  const hue = Math.random();
-  const hsl = (h, s, l) => {
-    const f = (n) => { const k = (n + h * 12) % 12; const a = s * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
-    return '#' + [f(0), f(8), f(4)].map((v) => v.toString(16).padStart(2, '0')).join('');
-  };
   edit((d) => {
     const L = d.profiles[profile].layers[index];
     for (const p of eff.params) {
-      if (p.group === 'Advanced' || REACTION_GROUPS.has(p.group)) continue;
+      if (p.group === 'Advanced' || REACTION_GROUPS.has(p.group) || p.key in palette) continue;
       if (p.type === 'float' || p.type === 'int') {
         // Stay in the middle of the range: the extremes are rarely pretty.
         const span = p.max - p.min;
         let v = rnd(p.min + span * 0.15, p.min + span * 0.7);
         v = p.type === 'int' ? Math.round(v) : Math.round(v / (p.step || 0.01)) * (p.step || 0.01);
         L.params[p.key] = +v.toFixed(4);
-      } else if (p.type === 'color') {
-        L.params[p.key] = /background|base|low|empty|_a$/.test(p.key) ? hsl(hue, 0.6, rnd(0.03, 0.1)) : hsl((hue + rnd(-0.15, 0.3) + 1) % 1, rnd(0.7, 1), rnd(0.45, 0.6));
-      } else if (p.type === 'colors') {
-        const n = Math.max(3, (L.params[p.key] || p.default || []).length);
-        L.params[p.key] = Array.from({ length: n }, (_, i) => hsl((hue + i * rnd(0.05, 0.12)) % 1, 0.9, i === 0 ? 0.03 : 0.2 + (i / n) * 0.4));
       }
+      // Colours not in the palette carry meaning (a meter's red, a status
+      // light's green), so they are left alone.
     }
+    Object.assign(L.params, JSON.parse(JSON.stringify(palette)));
+    // The rolled colours are the layer's own now, not "follow the wallpaper".
+    if (Object.keys(palette).length) delete L.params.theme;
   }, { label: 'Randomize' });
-  toast('Randomized — Ctrl+Z to go back', { kind: 'info', short: true });
+  toast(Object.keys(palette).length
+    ? `Randomized with wallpaper colours (seed ${seed}). Ctrl+Z to go back.`
+    : 'Randomized. Ctrl+Z to go back.', { kind: 'info', short: true });
 }

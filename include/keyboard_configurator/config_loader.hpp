@@ -76,6 +76,8 @@ struct UiConfig {
     int port{54236};  // loopback only; the next free port is used if taken
 };
 
+class Theme;
+
 struct RuntimeConfig {
     KeyboardModel model;
     std::unique_ptr<DeviceTransport> transport;
@@ -122,6 +124,9 @@ struct RuntimeConfig {
     std::string theme_source;
     bool theme_used{false};
     std::vector<std::pair<std::string, RgbColor>> theme_colors;
+    // The theme itself, so the configurator resolves @tokens in live edits
+    // and previews exactly as the loader does.
+    std::shared_ptr<const Theme> theme;
 
     UiConfig ui;
 

@@ -108,6 +108,7 @@ function realBackend() {
       try { return await request('/api/import', { toml: text }); } catch (err) { if (err.body?.issues) return err.body; throw err; }
     },
     async saveUi(state) { return request('/api/ui-state', state); },
+    async palettes(effect, opts = {}) { return request('/api/palettes', { effect, ...opts }); },
     async testPress(key) { return request('/api/test-press', key ? { key } : {}); },
   };
 }

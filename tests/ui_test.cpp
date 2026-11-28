@@ -508,6 +508,47 @@ void testWebServer(const ConfigLoader& loader, const fs::path& dir) {
     http.status("POST", "/api/live", {token, json}, clear.dump());
     check(runtime.statusJson()["live_profile"].str().empty(), "a live edit can be cleared");
 
+    // Wallpaper palettes: one per harmony, typed by the schema, repeatable by seed.
+    Value palReq;
+    palReq["effect"] = Value("liquid_plasma");
+    palReq["seed"] = Value(42);
+    const Value pal = body(http.response("POST", "/api/palettes", {token, json}, palReq.dump()));
+    check(pal["seed"].asNumber() == 42 && pal["palettes"].array().size() == 6, "/api/palettes gives six harmonies for a seed");
+    bool typed = false;
+    for (const auto& p : pal["palettes"].array()) typed = typed || p["values"]["colors"].isArray();
+    check(typed, "palette colour lists come back as arrays");
+    check(body(http.response("POST", "/api/palettes", {token, json}, palReq.dump())) == pal, "the same seed gives the same palettes");
+    check(body(http.response("GET", "/api/status", {token}))["theme"]["colors"].array().size() > 3, "status lists the wallpaper LED colours");
+
+    // @tokens and theme = true check clean and render, live and off-screen.
+    Value themed = config;
+    themed["profiles"]["calm"]["layers"].array()[0]["params"]["color"] = Value("@accent");
+    Value wall = layer("liquid_plasma", {{"theme", Value(true)}});
+    themed["profiles"]["calm"]["layers"].push(wall);
+    req["config"] = themed;
+    const Value tv2 = body(http.response("POST", "/api/validate", {token, json}, req.dump()));
+    check(tv2["ok"].asBool(), "@accent and theme = true pass the check");
+    Value liveTok;
+    liveTok["client"] = Value("t");
+    liveTok["profile"] = Value("calm");
+    liveTok["layers"] = themed["profiles"]["calm"]["layers"];
+    liveTok["zones"] = config["zones"];
+    check(http.status("POST", "/api/live", {token, json}, liveTok.dump()) == 200, "a live edit with @tokens renders");
+    Value clearTok;
+    clearTok["clear"] = Value(true);
+    http.status("POST", "/api/live", {token, json}, clearTok.dump());
+    Value badTheme = themed;
+    badTheme["profiles"]["calm"]["layers"].array()[1]["params"]["theme"] = Value("sideways");
+    req["config"] = badTheme;
+    check(!body(http.response("POST", "/api/validate", {token, json}, req.dump()))["ok"].asBool(), "a bad theme value is an error");
+    Value ghost = config;
+    ghost["profiles"]["calm"]["layers"].array()[0]["params"]["color"] = Value("@nosuchcolour");
+    req["config"] = ghost;
+    const Value gv = body(http.response("POST", "/api/validate", {token, json}, req.dump()));
+    bool noted = false;
+    for (const auto& i : gv["issues"].array()) noted = noted || (i["level"].str() == "warn" && i["message"].str().find("@nosuchcolour") != std::string::npos);
+    check(gv["ok"].asBool() && noted, "an unknown wallpaper colour is a note (the loader uses @accent)");
+
     // A pretend keypress for previewing reactions reaches the key bus.
     const auto before_press = runtime.keyActivity()->latestSequence();
     const Value pressed = body(http.response("POST", "/api/test-press", {token, json}, R"({"key":"F"})"));

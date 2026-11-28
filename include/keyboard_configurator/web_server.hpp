@@ -121,6 +121,7 @@ private:
     json::Value validateToml(const std::string& text, Runtime& runtime);
     Response save(const json::Value& body, Runtime& runtime);
     Response preview(const json::Value& body, Runtime& runtime);
+    Response palettes(const json::Value& body, Runtime& runtime);
     json::Value readUiState() const;
     void writeUiState(const json::Value& state);
 

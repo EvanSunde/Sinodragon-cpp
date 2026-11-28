@@ -15,6 +15,10 @@
 #include "keyboard_configurator/preset_registry.hpp"
 #include "keyboard_configurator/types.hpp"
 
+namespace kb::cfg {
+class Theme;
+}
+
 namespace toml {
 inline namespace v3 {
 class table;
@@ -140,8 +144,17 @@ struct LayerStack {
 };
 // Throws std::runtime_error for an unknown effect or a value configure()
 // rejects, naming the layer.
+// `theme` resolves `theme = true` and @tokens the way the loader does; without
+// one they are passed through (and an effect may reject them).
 [[nodiscard]] LayerStack buildStack(const json::Value& layers, const json::Value& zones,
-                                    const KeyboardModel& keyboard, const PresetRegistry& registry);
+                                    const KeyboardModel& keyboard, const PresetRegistry& registry,
+                                    const Theme* theme = nullptr);
+
+// The loader's theme step for one layer: `theme = true` (or "tertiary") fills
+// in the effect's colour recipe where the layer sets nothing itself, then
+// every @token becomes its colour. Removes the `theme` key.
+void applyTheme(const std::string& type, ParameterMap& params, const Theme& theme,
+                std::vector<std::string>* unknown = nullptr);
 [[nodiscard]] std::vector<bool> layerMask(const json::Value& layer, const json::Value& zones,
                                           const KeyboardModel& keyboard);
 

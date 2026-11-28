@@ -106,6 +106,7 @@ Runtime::Runtime(RuntimeConfig config, std::string config_path, const ConfigLoad
     theme_source_ = config.theme_source;
     theme_used_ = config.theme_used;
     theme_colors_ = config.theme_colors;
+    theme_ = config.theme;
 
     engine_.setKeyActivityProvider(key_activity_);
     engine_.setSystemState(system_state_);
@@ -668,6 +669,7 @@ std::string Runtime::reload() {
         theme_source_ = fresh.theme_source;
         theme_used_ = fresh.theme_used;
         theme_colors_ = fresh.theme_colors;
+        theme_ = fresh.theme;
 
         engine_.setPresets(std::move(fresh.presets), std::move(fresh.preset_masks));
         engine_.setLayerStyles(std::move(fresh.preset_styles));
@@ -1663,10 +1665,13 @@ std::string Runtime::setLiveProfile(const std::string& name, const json::Value& 
     // Build outside the lock: constructing a simulation can take a moment.
     const auto& list = layers.array();
     bool same_shape = false;
+    const auto current_theme = theme();
     std::vector<ParameterMap> new_params;
     new_params.reserve(list.size());
     for (const auto& l : list) {
-        new_params.push_back(paramsToMap(l["params"]));
+        ParameterMap params = paramsToMap(l["params"]);
+        configmodel::applyTheme(l["type"].str("static_color"), params, *current_theme);
+        new_params.push_back(std::move(params));
     }
     {
         std::lock_guard<std::mutex> guard(engine_mutex_);
@@ -1730,7 +1735,7 @@ std::string Runtime::setLiveProfile(const std::string& name, const json::Value& 
 
     configmodel::LayerStack stack;
     try {
-        stack = configmodel::buildStack(layers, zones, model_, loader_.registry());
+        stack = configmodel::buildStack(layers, zones, model_, loader_.registry(), current_theme.get());
     } catch (const std::exception& ex) {
         return ex.what();
     }
@@ -1894,6 +1899,33 @@ Theme loadThemeOrFallback(const std::string& source) {
 }
 
 }  // namespace
+
+std::shared_ptr<const Theme> Runtime::theme() const {
+    std::lock_guard<std::mutex> guard(engine_mutex_);
+    if (theme_) {
+        return theme_;
+    }
+    return std::make_shared<Theme>(loadThemeOrFallback(theme_source_));
+}
+
+json::Value Runtime::themeJson() const {
+    std::lock_guard<std::mutex> guard(engine_mutex_);
+    json::Value out;
+    out["source"] = json::Value(theme_source_);
+    out["used"] = json::Value(theme_used_);
+    json::Value colors{json::Array{}};
+    for (const auto& [name, c] : theme_colors_) {
+        json::Value entry;
+        entry["name"] = json::Value(name);
+        entry["hex"] = json::Value(hexOf(c));
+        colors.push(entry);
+    }
+    out["colors"] = colors;
+    json::Value harmonies{json::Array{}};
+    for (const auto& h : Theme::harmonies()) harmonies.push(json::Value(h));
+    out["harmonies"] = harmonies;
+    return out;
+}
 
 std::string Runtime::themeCommand(const std::string& args) {
     (void)args;

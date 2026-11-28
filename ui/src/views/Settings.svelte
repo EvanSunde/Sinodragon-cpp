@@ -6,6 +6,7 @@
   import { errorsAt } from '../lib/validate.js';
   import { DEVICE_TIMING } from '../lib/device.js';
   const s = $derived(app.status);
+  const T = $derived(app.status?.theme ?? {});
   const SHORTCUTS = [['Ctrl K', 'Command palette'], ['Ctrl Z', 'Undo'], ['Ctrl Shift Z', 'Redo'], ['Ctrl S', 'Save to disk'], ['1 – 8', 'Switch page'], ['L', 'Toggle live update'], ['Alt ↑ / ↓', 'Move the focused layer'], ['Space / Enter', 'Toggle a key while painting'], ['Esc', 'Close dialogs and popovers']];
 </script>
 
@@ -28,6 +29,24 @@
           errors={errorsAt(app.errors, `device.${p.key}`)} />
       {/each}
     </div>
+  </section>
+  <section class="panel pad">
+    <h2>Wallpaper colours</h2>
+    <dl>
+      <dt>Source <Info title="[theme] source" text="Colours from matugen or pywal, found automatically (or set with [theme] source in config.toml). When the wallpaper changes, layers that follow it recolour themselves with a crossfade." /></dt>
+      <dd class="mono">{T.source || 'Built-in colours: no matugen or pywal file found'}</dd>
+      <dt>In use</dt><dd>{T.used ? 'Yes, some layers follow the wallpaper' : 'No layer uses them yet'}</dd>
+    </dl>
+    <div class="leds" role="list" aria-label="LED colours from the wallpaper">
+      {#each T.colors ?? [] as c (c.name)}
+        <button type="button" class="led" role="listitem" title="Copy @{c.name}"
+          onclick={() => { navigator.clipboard?.writeText('@' + c.name); toast(`Copied @${c.name}: use it in any colour setting`, { kind: 'ok', short: true }); }}>
+          <span class="sw" style="background:{c.hex}"></span>
+          <span class="mono">@{c.name}</span><span class="faint mono">{c.hex}</span>
+        </button>
+      {/each}
+    </div>
+    <p class="faint small" style="margin:0">Pastel wallpaper colours are made vivid for LEDs; the hue is kept. Use @name in any colour setting, or switch on "Follow the wallpaper" on a layer.</p>
   </section>
   <section class="panel pad">
     <h2>Desktop</h2>
@@ -63,6 +82,10 @@
   .pad { padding: 16px; display: grid; gap: 12px; align-content: start; }
   .wide { grid-column: 1 / -1; }
   .th { display: grid; gap: 2px; }
+  .leds { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+  .led { display: grid; grid-template-columns: 22px 1fr; column-gap: 8px; align-items: center; text-align: left; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); font-size: 12px; }
+  .led .faint { grid-column: 2; }
+  .led .sw { width: 22px; height: 22px; border-radius: 6px; grid-row: span 2; box-shadow: 0 0 10px -2px currentColor; }
   .small { font-size: 12px; }
   .timing { display: grid; gap: 2px; margin: 0 -12px; }
   dl { display: grid; grid-template-columns: 150px 1fr; gap: 8px 12px; margin: 0; font-size: 13.5px; }

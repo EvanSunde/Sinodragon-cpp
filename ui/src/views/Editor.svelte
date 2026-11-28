@@ -3,6 +3,8 @@
   import Info from '../components/Info.svelte';
   import Keyboard from '../components/Keyboard.svelte';
   import ParamControl from '../components/ParamControl.svelte';
+  import WallpaperColours from '../components/WallpaperColours.svelte';
+  import { cssColor } from '../lib/theme.js';
   import Menu from '../components/Menu.svelte';
   import { onDestroy, untrack } from 'svelte';
   import { app, live, edit, editProfile, effectsById, toast, go, backend, resumeAuto } from '../lib/state.svelte.js';
@@ -82,6 +84,28 @@
   function changeType(type) {
     edit((d) => { const L = d.profiles[name].layers[sel]; L.type = type; L.params = defaultsFor(type); });
   }
+  // A generated palette: its colour keys replace the layer's.
+  function applyPalette(values) {
+    edit((d) => {
+      const L = d.profiles[name].layers[sel];
+      Object.assign(L.params, JSON.parse(JSON.stringify(values)));
+    });
+  }
+  // Follow the wallpaper (theme = true / "tertiary") or stop. Turning it on
+  // clears the layer's own values for the colours the theme provides, since
+  // a layer's own colours win over the theme's.
+  function setLayerTheme(value, recipeValues) {
+    edit((d) => {
+      const L = d.profiles[name].layers[sel];
+      if (value === undefined) {
+        delete L.params.theme;
+        return;
+      }
+      L.params.theme = value;
+      for (const key of Object.keys(recipeValues || {})) delete L.params[key];
+    });
+  }
+
   function resetAll() {
     edit((d) => { d.profiles[name].layers[sel].params = defaultsFor(layer.type); });
     toast('Every setting back to its default', { kind: 'info', short: true });
@@ -137,7 +161,9 @@
   const addable = $derived(app.effects.filter((e) => !addQ || e.name.toLowerCase().includes(addQ.toLowerCase()) || e.id.includes(addQ.toLowerCase())));
   const swatch = (l) => {
     const p = l.params || {};
-    const cs = [p.colors, p.palette].find(Array.isArray) || [p.color, p.color_low, p.color_a, p.background, p.base_color, p.star, p.color_high, p.color_b, p.color_tip].filter(Boolean);
+    let cs = [p.colors, p.palette].find(Array.isArray) || [p.color, p.color_low, p.color_a, p.background, p.base_color, p.star, p.color_high, p.color_b, p.color_tip].filter(Boolean);
+    if (!cs.length && p.theme !== undefined && p.theme !== false) cs = ['@deep', '@accent', '@glow'];
+    cs = cs.map((c) => cssColor(c, '#000000'));
     return cs.length ? `linear-gradient(135deg in oklab, ${cs.length > 1 ? cs.join(',') : `${cs[0]},${cs[0]}`})` : 'linear-gradient(135deg,#8b6cff,#00d8ff)';
   };
   async function testPress() {
@@ -259,7 +285,7 @@
             <div class="faint small">{eff.description}</div>
           </div>
           <span class="grow"></span>
-          <button class="btn sm" onclick={() => randomize(name, sel)} title="Vary this layer's settings within sensible ranges"><Icon name="dice" size={14} /> Randomize</button>
+          <button class="btn sm" onclick={() => randomize(name, sel)} title="Vary this layer's settings within sensible ranges, with colours from a fresh wallpaper palette"><Icon name="dice" size={14} /> Randomize</button>
           <Menu items={[
             { label: 'Reset all settings', icon: 'reset', run: resetAll },
             { label: 'Show in effect library', icon: 'sparkles', run: () => go('effects') },
@@ -310,6 +336,8 @@
           </div>
         </div>
 
+        <WallpaperColours schema={eff} {layer} apply={applyPalette} setTheme={setLayerTheme} />
+
         {#each groups as [g, params]}
           {#if g !== 'Advanced' || showAdvanced}
             <div class="section" class:reaction={g === REACTION_GROUP}>
@@ -337,7 +365,7 @@
         {#if groups.some(([g]) => g === 'Advanced')}
           <button class="btn ghost sm" onclick={() => (showAdvanced = !showAdvanced)}>{showAdvanced ? 'Hide' : 'Show'} advanced settings</button>
         {/if}
-        {#each Object.keys(layer.params).filter((k) => !eff.params.some((p) => p.key === k)) as k}
+        {#each Object.keys(layer.params).filter((k) => k !== 'theme' && !eff.params.some((p) => p.key === k)) as k}
           <div class="msg warn"><Icon name="alert" size={12} /> <span class="mono">{k}</span> is not a setting of {eff.name} and is ignored.
             <button class="btn ghost sm" onclick={() => setParam(k, undefined, false)}>Remove</button></div>
         {/each}

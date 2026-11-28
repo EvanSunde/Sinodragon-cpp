@@ -74,6 +74,13 @@ export function mockBackend() {
       return { ok: true, issues: [], profiles: { [m[1]]: { layers: [{ type: 'static_color', params: { color: '#ff00ff' }, zones: [], keys: [], blend: 'normal', opacity: 1, enabled: true }] } } };
     },
     async saveUi() {},
+    async palettes(effect, { harmony, seed } = {}) {
+      const s = seed ?? Math.floor(Math.random() * 99999);
+      const hs = harmony ? [harmony] : ['wallpaper', 'analogous', 'complementary', 'split', 'triad', 'mono'];
+      const hue = (n) => `hsl(${(s * 37 + n) % 360} 90% 55%)`;
+      const hex = (h) => { const c = document.createElement('canvas').getContext('2d'); c.fillStyle = h; return c.fillStyle; };
+      return { seed: s, palettes: hs.map((h, i) => ({ harmony: h, values: { colors: ['#050208', hex(hue(i * 40)), hex(hue(i * 40 + 120))] } })) };
+    },
     async testPress() { return { key: 'F' }; },
   };
 }

@@ -83,6 +83,11 @@ public:
     void setUiUrl(std::string url);
 
     [[nodiscard]] std::vector<std::string> configWarnings() const;
+
+    // The wallpaper theme the config was loaded with (never null), and what
+    // `sinoctl theme` shows, as JSON.
+    [[nodiscard]] std::shared_ptr<const Theme> theme() const;
+    [[nodiscard]] json::Value themeJson() const;
     [[nodiscard]] int frameIntervalMs() const noexcept { return frame_interval_ms_.load(); }
     [[nodiscard]] int brightness() const noexcept { return brightness_.load(); }
     [[nodiscard]] std::string transportId() const;
@@ -247,6 +252,7 @@ private:
     std::string config_path_;
     std::vector<ParameterMap> preset_parameters_;
     std::vector<std::string> config_warnings_;
+    std::shared_ptr<const Theme> theme_;
 
     // Configurator state, under engine_mutex_.
     std::map<std::string, SeenWindow> seen_windows_;

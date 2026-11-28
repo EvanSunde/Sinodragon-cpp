@@ -180,6 +180,15 @@ What it does:
   (style, colour, size, speed, decay, brightness, hold), with a **Press to
   test** button that fires a pretend keypress so you can see a reaction
   without typing.
+- **Wallpaper colours.** Each layer has a *Colours from your wallpaper* panel:
+  palettes generated from your wallpaper (matugen or pywal) in six harmonies
+  (wallpaper, analogous, complementary, split, triad, mono), applied in one
+  click, with **Shuffle** and the seed shown so a palette you like can be
+  found again. *Follow the wallpaper* writes `theme = true` so the layer
+  recolours itself when the wallpaper changes, and every colour picker has a
+  row of `@accent`-style wallpaper colours. **Randomize** takes its colours
+  from a fresh wallpaper palette. Settings shows the theme source and its LED
+  colours.
 - **Effects.** All 27 effects with live previews and descriptions; add one
   to a profile in one click.
 - **Zones.** Paint named zones by clicking or dragging across keys.

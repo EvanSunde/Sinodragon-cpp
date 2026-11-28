@@ -13,6 +13,8 @@
 
 #include <unistd.h>
 
+#include "keyboard_configurator/theme.hpp"
+
 namespace kb::cfg::configmodel {
 
 namespace fs = std::filesystem;
@@ -282,8 +284,9 @@ bool writeAtomically(const fs::path& path, const std::string& content, std::stri
     return true;
 }
 
+// A colour setting takes #RRGGBB or a wallpaper colour like @accent.
 const std::regex& hexColor() {
-    static const std::regex re("^#[0-9a-fA-F]{6}$");
+    static const std::regex re("^(#[0-9a-fA-F]{6}|@[A-Za-z0-9_]+)$");
     return re;
 }
 
@@ -770,6 +773,14 @@ std::vector<Issue> checkModel(const Value& model, const SchemaLookup& schemas, c
             if (!(op >= 0.0 && op <= 1.0)) add(lpath + ".opacity", "Opacity must be between 0 and 1.");
             for (const auto& [key, v] : l["params"].object()) {
                 const std::string at = lpath + ".params." + key;
+                if (key == "theme") {
+                    // Layer-level: true / false / "primary" / "tertiary".
+                    const std::string mode = paramToString(v);
+                    if (!v.isBool() && mode != "primary" && mode != "tertiary" && mode != "true" && mode != "false") {
+                        add(at, "theme must be true, false, \"primary\" or \"tertiary\".");
+                    }
+                    continue;
+                }
                 const ParamSpec* p = findSpec(schema, key);
                 if (p == nullptr) {
                     add(at, "\"" + key + "\" is not a setting of " + schema->name + "; it will be ignored.", true);
@@ -800,7 +811,7 @@ std::vector<Issue> checkModel(const Value& model, const SchemaLookup& schemas, c
                         break;
                     case T::Color:
                         if (!v.isString() || !std::regex_match(v.asString(), hexColor())) {
-                            add(at, "\"" + paramToString(v) + "\" is not a colour like #FF8800.");
+                            add(at, "\"" + paramToString(v) + "\" is not a colour like #FF8800 or @accent.");
                         }
                         break;
                     case T::ColorList: {
@@ -905,8 +916,24 @@ std::vector<bool> layerMask(const Value& layer, const Value& zones, const Keyboa
     return mask;
 }
 
+void applyTheme(const std::string& type, ParameterMap& params, const Theme& theme,
+                std::vector<std::string>* unknown) {
+    if (auto it = params.find("theme"); it != params.end()) {
+        std::string mode = it->second;
+        std::transform(mode.begin(), mode.end(), mode.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        params.erase(it);
+        if (mode != "false" && mode != "0" && mode != "off" && mode != "none") {
+            for (const auto& [key, value] : Theme::recipe(type, mode)) params.emplace(key, value);
+        }
+    }
+    for (auto& [key, value] : params) {
+        if (Theme::hasToken(value)) value = theme.resolve(value, unknown);
+    }
+}
+
 LayerStack buildStack(const Value& layers, const Value& zones, const KeyboardModel& keyboard,
-                      const PresetRegistry& registry) {
+                      const PresetRegistry& registry, const Theme* theme) {
     LayerStack stack;
     const auto& list = layers.array();
     for (std::size_t i = 0; i < list.size(); ++i) {
@@ -919,6 +946,7 @@ LayerStack buildStack(const Value& layers, const Value& zones, const KeyboardMod
             throw std::runtime_error("layer " + std::to_string(i + 1) + ": unknown effect \"" + type + "\"");
         }
         ParameterMap params = paramsToMap(l["params"]);
+        if (theme != nullptr) applyTheme(type, params, *theme);
         try {
             preset->configure(params);
         } catch (const std::exception& ex) {

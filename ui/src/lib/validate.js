@@ -5,6 +5,8 @@ import { DEVICE_TIMING } from './device.js';
 // real loader over the result again before anything is written to disk.
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
+// A colour may also be a wallpaper colour such as @accent.
+const COLOR = /^(#[0-9a-fA-F]{6}|@[A-Za-z0-9_]+)$/;
 export const NAME_RE = /^[A-Za-z0-9_-]+$/;
 
 export function validateLayer(layer, effect, ctx, path) {
@@ -15,6 +17,13 @@ export function validateLayer(layer, effect, ctx, path) {
   }
   const byKey = Object.fromEntries(effect.params.map((p) => [p.key, p]));
   for (const [key, value] of Object.entries(layer.params || {})) {
+    if (key === 'theme') {
+      // "Match wallpaper": true / false / "primary" / "tertiary".
+      if (![true, false, 'primary', 'tertiary', 'true', 'false'].includes(value)) {
+        out.push({ path: `${path}.params.theme`, message: 'theme must be on, off, "primary" or "tertiary".' });
+      }
+      continue;
+    }
     const p = byKey[key];
     const at = `${path}.params.${key}`;
     if (!p) {
@@ -57,13 +66,13 @@ export function validateValue(p, value, ctx, at) {
       if (typeof value !== 'boolean') out.push({ path: at, message: 'Must be true or false.' });
       break;
     case 'color':
-      if (!HEX.test(String(value))) out.push({ path: at, message: `"${value}" is not a colour like #FF8800.` });
+      if (!COLOR.test(String(value))) out.push({ path: at, message: `"${value}" is not a colour like #FF8800 or @accent.` });
       break;
     case 'colors': {
       const list = Array.isArray(value) ? value : String(value).split(',');
       if (!list.length) out.push({ path: at, message: 'Needs at least one colour.' });
       list.forEach((v, idx) => {
-        if (!HEX.test(String(v).trim())) out.push({ path: at, message: `Colour ${idx + 1} ("${v}") is not like #FF8800.` });
+        if (!COLOR.test(String(v).trim())) out.push({ path: at, message: `Colour ${idx + 1} ("${v}") is not like #FF8800 or @accent.` });
       });
       break;
     }
