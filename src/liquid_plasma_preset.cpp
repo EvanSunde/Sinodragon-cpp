@@ -1,5 +1,7 @@
 #include "keyboard_configurator/liquid_plasma_preset.hpp"
 
+#include "keyboard_configurator/game_preset.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cctype>
@@ -20,9 +22,9 @@ RgbColor hsvToRgb(double h, double s, double v) {
     else if (h < 300) { r = x; b = c; }
     else { r = c; b = x; }
     return {
-        static_cast<std::uint8_t>(std::clamp((r + m) * 255.0, 0.0, 255.0)),
-        static_cast<std::uint8_t>(std::clamp((g + m) * 255.0, 0.0, 255.0)),
-        static_cast<std::uint8_t>(std::clamp((b + m) * 255.0, 0.0, 255.0))
+        static_cast<std::uint8_t>(std::lround(std::clamp((r + m) * 255.0, 0.0, 255.0))),
+        static_cast<std::uint8_t>(std::lround(std::clamp((g + m) * 255.0, 0.0, 255.0))),
+        static_cast<std::uint8_t>(std::lround(std::clamp((b + m) * 255.0, 0.0, 255.0)))
     };
 }
 
@@ -127,25 +129,20 @@ void LiquidPlasmaPreset::configure(const ParameterMap& params) {
     if (auto it = params.find("reactive_splash"); it != params.end()) {
         reactive_splash_enabled_ = parseBool(it->second);
     }
+
+    if (auto it = params.find("contrast"); it != params.end()) {
+        try {
+            contrast_ = std::clamp(std::stod(it->second), 0.1, 4.0);
+        } catch (...) {
+        }
+    }
+    ramp_.setStops(palette_);
 }
 
 void LiquidPlasmaPreset::buildCoords(const KeyboardModel& model) {
-    const auto& layout = model.layout();
-    std::size_t total = model.keyCount();
-    xs_.assign(total, 0.0);
-    ys_.assign(total, 0.0);
-    std::size_t idx = 0;
-    double rows = static_cast<double>(layout.size());
-    double max_cols = 1.0;
-    for (const auto& row : layout) max_cols = std::max<double>(max_cols, row.size());
-    for (std::size_t r = 0; r < layout.size(); ++r) {
-        const auto& row = layout[r];
-        for (std::size_t c = 0; c < row.size(); ++c) {
-            xs_[idx] = max_cols > 1.0 ? static_cast<double>(c) / (max_cols - 1.0) : 0.0;
-            ys_[idx] = rows > 1.0 ? static_cast<double>(r) / (rows - 1.0) : 0.0;
-            ++idx;
-        }
-    }
+    const KeyPositions positions = physicalKeyPositions(model);
+    xs_ = positions.x;
+    ys_ = positions.y;
     coords_built_ = true;
 }
 
@@ -193,9 +190,15 @@ void LiquidPlasmaPreset::render(const KeyboardModel& model,
         double r2 = x * x + y * y;
         v += std::sin((2.5 + 0.5 * wave_complexity_) * std::sqrt(r2 + 1e-6) + local_t * (1.0 + 0.21 * wave_complexity_));
         ++terms;
-        // Normalize to [0,1]
-        double v01 = (v + static_cast<double>(terms)) / (2.0 * static_cast<double>(terms));
-        v01 = std::clamp(v01, 0.0, 1.0);
+        // A sum of n independent sines is roughly normal with standard
+        // deviation sqrt(n/2), so dividing by that gives a unit-variance
+        // field however many terms wave_complexity adds. The old mapping
+        // divided by the worst case (n) instead, which squeezed nearly all
+        // values into the middle third: the ends of the palette -- often its
+        // darkest and brightest colours -- almost never appeared. tanh then
+        // spreads the field over the whole palette with soft, unclipped ends.
+        const double z = v / std::sqrt(0.5 * static_cast<double>(terms));
+        const double v01 = 0.5 + 0.5 * std::tanh(0.8 * contrast_ * z);
 
         RgbColor c{};
         if (!palette_.empty()) {
@@ -204,15 +207,7 @@ void LiquidPlasmaPreset::render(const KeyboardModel& model,
                 if (idx >= palette_.size()) idx = palette_.size() - 1;
                 c = palette_[idx];
             } else {
-                double pos = v01 * (palette_.size() - 1);
-                std::size_t i0 = static_cast<std::size_t>(std::floor(pos));
-                std::size_t i1 = std::min(i0 + 1, palette_.size() - 1);
-                double f = pos - static_cast<double>(i0);
-                const RgbColor& a = palette_[i0];
-                const RgbColor& b = palette_[i1];
-                c.r = mix8(a.r, b.r, f);
-                c.g = mix8(a.g, b.g, f);
-                c.b = mix8(a.b, b.b, f);
+                c = ramp_.at(v01);
             }
         } else {
             double hue = 360.0 * v01;

@@ -2,6 +2,7 @@
 
 #include <vector>
 
+#include "keyboard_configurator/color_ramp.hpp"
 #include "keyboard_configurator/preset.hpp"
 #include "keyboard_configurator/reactive_fx.hpp"
 
@@ -32,6 +33,8 @@ private:
     double speed_{1.0};
     RgbColor color_a_{0,0,0};
     RgbColor color_b_{255,255,255};
+    ColorRamp ramp_{{RgbColor{0, 0, 0}, RgbColor{255, 255, 255}}};
+    std::vector<double> u2_, v2_;  // step() scratch
 
     bool inited_{false};
     double last_time_{0.0};

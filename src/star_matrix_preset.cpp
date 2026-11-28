@@ -72,23 +72,39 @@ void StarMatrixPreset::render(const KeyboardModel& model,
         frame.resize(total);
     }
 
-    const double two_pi = 6.283185307179586;
+    // A starfield, not a breathing grid. Each key's timeline is cut into
+    // slots (one per 1/speed seconds, staggered per key); in each slot a star
+    // may appear at a random moment, flare up in a few frames, fade slowly,
+    // with its own peak brightness. Everything comes from hashing (key, slot),
+    // so it needs no state and looks the same at 10 or 30 fps. The previous
+    // version gave every key the same sine at a different phase, which read
+    // as the whole board pulsing.
+    const double rate = std::max(0.01, speed_);
+    // Chance a slot has a star, set so that about `density` of the keys are
+    // visibly lit at any moment (a star is visible for ~0.4 of a slot).
+    const double chance = std::clamp(density_ * 2.5, 0.0, 1.0);
+
+    auto unit = [](std::uint32_t h) { return static_cast<double>(h & 0xFFFFFF) / 16777216.0; };
 
     for (std::size_t idx = 0; idx < total; ++idx) {
-        // Deterministic pseudo-random seed per key
-        std::uint32_t h = hash32(static_cast<std::uint32_t>(idx + 1));
-        double s = static_cast<double>(h % 10000) / 10000.0; // [0,1)
-        double t = time_seconds * speed_ + s;
-        double w = 0.5 * (1.0 + std::sin(two_pi * t)); // [0,1]
-        // Keep lit only top density_ portion of cycle
-        double threshold = 1.0 - density_;
+        const std::uint32_t key_seed = hash32(static_cast<std::uint32_t>(idx + 1));
+        const double clock = time_seconds * rate + unit(key_seed);
+        const auto slot = static_cast<std::int64_t>(std::floor(clock));
         double b = 0.0;
-        if (w > threshold) {
-            b = (w - threshold) / std::max(1e-6, density_);
-            b = std::clamp(b, 0.0, 1.0);
-            // ease in/out
-            b = b * b * (3.0 - 2.0 * b);
+        // This slot's star, and the tail of the previous slot's.
+        for (std::int64_t n = slot - 1; n <= slot; ++n) {
+            const std::uint32_t h =
+                hash32(key_seed ^ static_cast<std::uint32_t>(n * 0x9E3779B1u) ^ 0x5bd1e995u);
+            if (unit(h) >= chance) continue;
+            const double born = static_cast<double>(n) + 0.6 * unit(hash32(h + 1));
+            const double age = clock - born;  // in slots
+            if (age < 0.0) continue;
+            const double peak = 0.45 + 0.55 * unit(hash32(h + 2));
+            const double attack = std::min(1.0, age / 0.06);
+            const double envelope = attack * attack * (3.0 - 2.0 * attack) * std::exp(-age / 0.28);
+            b = std::max(b, peak * envelope);
         }
+        b = std::clamp(b, 0.0, 1.0);
         RgbColor c{};
         c.r = mix8(background_.r, star_color_.r, b);
         c.g = mix8(background_.g, star_color_.g, b);

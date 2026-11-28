@@ -219,7 +219,9 @@ One TOML file. See `configs/config.toml` for a full working example.
 | `keycodes` | — | CSV of evdev names; without it reactive effects and games are inert |
 | `transport` | `"hidapi"` | `hidapi`, `preview` or `logging` |
 | `frame_interval_ms` | `33` | Animation tick |
-| `reactive_frame_interval_ms` | `33` | Faster tick for a few seconds after a keypress on a reactive profile; `0` disables |
+| `reactive_frame_interval_ms` | `33` | Faster tick for a few seconds after a keypress on a reactive profile, and during crossfades; `0` disables |
+| `min_send_interval_ms` | `33` | Shortest gap between two frames sent to the keyboard. Raise it if the keyboard ever drops off USB under load |
+| `transition_ms` | `350` | Crossfade when the profile changes (window focus, `profile`, a hold ending). `0` cuts instantly; the shortcut overlay, games and Chroma always switch instantly |
 | `brightness` | `100` | Master brightness, 0–100 |
 | `config_watch_mode` | `false` | Watch the config file from startup |
 | `preview_transpose` | auto | Override the preview's grid orientation |
@@ -319,9 +321,9 @@ the `[device]` section needs a new handle, so that one restarts the runtime.
 | --- | --- |
 | `static_color` | `color` |
 | `key_map` | Per-label colours (`key.<Label>`), `background` |
-| `rainbow_wave` | `speed`, `scale`, `saturation`, `value`, `tint`, `tint_mix` |
-| `star_matrix` | `star`, `background`, `density`, `speed` |
-| `liquid_plasma` | Sine interference. `colors`, `scale`, `wave_complexity`, `mix_mode` |
+| `rainbow_wave` | A wave across the board. `speed`, `scale` (hue cycles per key), `angle` (degrees: 0 left to right, 90 top to bottom), `saturation`, `value`, `tint`, `tint_mix` |
+| `star_matrix` | A twinkling starfield: stars flare at random and fade, each at its own brightness. `star`, `background`, `density` (share of keys lit), `speed` |
+| `liquid_plasma` | Sine interference across the whole palette. `colors`, `scale`, `wave_complexity`, `contrast` (how strongly it reaches the palette's ends, default 1), `mix_mode` |
 | `smoke` | fBm noise with wind. `octaves`, `persistence`, `lacunarity`, `drift_x/y`, `contrast` |
 | `reaction_diffusion` | Gray-Scott. `feed`, `kill`, `du`, `dv`, `steps`, `zoom` |
 | `doom_fire` | `cooling`, `spark_chance`, `spark_intensity`, `palette` |
@@ -373,6 +375,15 @@ While you type on a reactive profile the frame rate rises to
 `reactive_frame_interval_ms` (`[device]`, default `33`, `0` to disable) for a
 few seconds, so a slow ambient `frame_interval_ms` such as `100` does not make
 reactions choppy. A keypress also wakes the renderer immediately.
+
+### Colour and motion
+
+Palettes (`colors`, smoke's `color_low`/`color_high`, reaction-diffusion's
+colours, the typing heatmap) blend through OKLab rather than raw RGB, so a
+gradient between two hues stays saturated instead of passing through grey or
+mud. Field effects are laid out on the physical board, so a ripple is round
+and a wave runs straight. Rain and firework sparks are drawn between keys at
+their exact position, so they glide at 10 fps instead of hopping.
 
 `configs/config_preset_info.md` has the per-parameter detail for each effect.
 

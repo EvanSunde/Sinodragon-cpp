@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -47,6 +49,19 @@ private:
     std::vector<int> cell_to_key_;  // -1 where there is no key
 };
 
+// Physical key centres for field effects (plasma, smoke, reaction-diffusion).
+// Normalised so the board's width spans 0..1 and the height uses the same
+// scale -- a 16x6 board spans y = 0..1/3 -- so a circle stays a circle.
+// The layout file is column-major; reading its rows as rows, as the field
+// effects used to, transposed the board and stretched features 2.7x.
+struct KeyPositions {
+    std::vector<double> x;
+    std::vector<double> y;
+    double height{0.0};  // y extent, as a fraction of the width
+    double keys_across{1.0};  // multiply x or y by this for distance in keys
+};
+[[nodiscard]] KeyPositions physicalKeyPositions(const KeyboardModel& model);
+
 // Reads key presses out of the shared activity bus, one batch per frame.
 class GameInput {
 public:
@@ -62,7 +77,7 @@ public:
 
 private:
     KeyActivityProviderPtr provider_;
-    double last_poll_{0.0};
+    std::uint64_t cursor_{0};  // last press handed out
 };
 
 // Uppercases and normalises a key label so games can compare against "UP",

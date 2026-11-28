@@ -117,7 +117,9 @@ void MatrixRainPreset::render(const KeyboardModel& model, double time_seconds,
         drop.length = std::max(1.0, tail_ * 1.2);
     }
 
-    const double dt = (last_time_ < 0.0) ? 0.0 : std::clamp(time_seconds - last_time_, 0.0, 0.1);
+    // Clamp at a quarter second (a stall), not 0.1: at the usual 100 ms frame
+    // interval a 0.1 cap shaved time off nearly every frame and slowed the rain.
+    const double dt = (last_time_ < 0.0) ? 0.0 : std::clamp(time_seconds - last_time_, 0.0, 0.25);
     last_time_ = time_seconds;
 
     const int travel = horizontal_ ? board_.width() : board_.height();
@@ -143,12 +145,15 @@ void MatrixRainPreset::render(const KeyboardModel& model, double time_seconds,
             continue;
         }
 
-        // Paint the head plus its fading tail.
-        const int head = static_cast<int>(std::floor(drop.position));
-        const int tail_cells = static_cast<int>(std::ceil(drop.length));
-        for (int back = 0; back <= tail_cells; ++back) {
-            const int cell = head - back;
-            if (cell < 0 || cell >= travel) {
+        // Paint the head and its fading tail at the drop's exact position,
+        // not the key it has most nearly reached: the cell the head is
+        // entering lights in proportion to how far in it is, so at 10 fps a
+        // drop glides down the board instead of jumping a key at a time.
+        const int first = static_cast<int>(std::floor(drop.position - drop.length - 1.0));
+        const int last = static_cast<int>(std::ceil(drop.position)) + 1;
+        for (int cell = std::max(0, first); cell <= std::min(travel - 1, last); ++cell) {
+            const double d = drop.position - cell;  // > 0: behind the head
+            if (d <= -1.0 || d > drop.length + 1.0) {
                 continue;
             }
             const int x = horizontal_ ? cell : static_cast<int>(lane);
@@ -159,12 +164,21 @@ void MatrixRainPreset::render(const KeyboardModel& model, double time_seconds,
             }
 
             RgbColor color;
-            if (back == 0) {
-                color = color_head_;
+            if (d < 0.0) {
+                // The cell being entered: the head's leading edge.
+                color = mixColors(color_background_, color_head_, 1.0 + d);
+            } else if (d < 1.0) {
+                // The head itself, handing over to the tail as it leaves.
+                color = mixColors(color_tail_, color_head_, 1.0 - d);
             } else {
-                const double fade = 1.0 - static_cast<double>(back) / (drop.length + 1.0);
+                const double fade = 1.0 - (d - 1.0) / (drop.length + 1.0);
                 color = mixColors(color_background_, color_tail_, std::clamp(fade, 0.0, 1.0));
             }
+            // Max per channel, so two drops crossing (a typed one through an
+            // ambient one) do not erase each other.
+            const RgbColor current = frame.color(*index);
+            color = {std::max(current.r, color.r), std::max(current.g, color.g),
+                     std::max(current.b, color.b)};
             frame.setColor(*index, color);
         }
     }

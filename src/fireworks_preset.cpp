@@ -126,7 +126,7 @@ void FireworksPreset::render(const KeyboardModel& model, double time_seconds, Ke
         board_built_ = true;
     }
 
-    const double dt = (last_time_ < 0.0) ? 0.0 : std::clamp(time_seconds - last_time_, 0.0, 0.1);
+    const double dt = (last_time_ < 0.0) ? 0.0 : std::clamp(time_seconds - last_time_, 0.0, 0.25);
     last_time_ = time_seconds;
 
     for (std::size_t key : input_.pollIndices(model)) {
@@ -173,17 +173,30 @@ void FireworksPreset::render(const KeyboardModel& model, double time_seconds, Ke
     }
 
     for (const auto& p : particles_) {
-        const auto index = board_.index(static_cast<int>(std::lround(p.x)),
-                                        static_cast<int>(std::lround(p.y)));
-        if (!index) {
-            continue;
-        }
         const double fade = p.is_shell ? 1.0 : std::clamp(1.0 - p.age / p.life, 0.0, 1.0);
-        // Additive, so overlapping sparks brighten instead of replacing.
-        const RgbColor current = frame.color(*index);
-        frame.setColor(*index,
-                       blendColors(current, mixColors(color_background_, p.color, fade),
-                                   BlendMode::Add));
+        // Spread each spark over the four keys around its exact position,
+        // weighted by closeness, instead of dropping it on the nearest key:
+        // sparks then glide between keys rather than hopping.
+        const double fx = std::floor(p.x);
+        const double fy = std::floor(p.y);
+        const double ax = p.x - fx;
+        const double ay = p.y - fy;
+        const double weights[4] = {(1 - ax) * (1 - ay), ax * (1 - ay), (1 - ax) * ay, ax * ay};
+        for (int corner = 0; corner < 4; ++corner) {
+            const double w = weights[corner] * fade;
+            if (w < 0.02) {
+                continue;
+            }
+            const auto index = board_.index(static_cast<int>(fx) + (corner & 1),
+                                            static_cast<int>(fy) + (corner >> 1));
+            if (!index) {
+                continue;
+            }
+            // Additive, so overlapping sparks brighten instead of replacing.
+            const RgbColor current = frame.color(*index);
+            frame.setColor(*index, blendColors(current, mixColors(color_background_, p.color, w),
+                                               BlendMode::Add));
+        }
     }
 }
 

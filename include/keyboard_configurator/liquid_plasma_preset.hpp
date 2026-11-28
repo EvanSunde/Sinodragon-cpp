@@ -2,6 +2,7 @@
 
 #include <vector>
 
+#include "keyboard_configurator/color_ramp.hpp"
 #include "keyboard_configurator/preset.hpp"
 #include "keyboard_configurator/reactive_fx.hpp"
 
@@ -30,6 +31,8 @@ private:
     enum class MixMode { Linear, Nearest };
     MixMode mix_mode_{MixMode::Linear};
     std::vector<RgbColor> palette_{}; // up to 10 colors
+    ColorRamp ramp_;          // palette_ as an OKLab gradient
+    double contrast_{1.0};    // how hard the field is pushed to the palette ends
 
     // --- Reactive Config ---
     bool reactive_enabled_{false};

@@ -53,6 +53,26 @@ void GameBoard::build(const KeyboardModel& model) {
     }
 }
 
+KeyPositions physicalKeyPositions(const KeyboardModel& model) {
+    GameBoard board;
+    board.build(model);
+    KeyPositions out;
+    out.x.assign(model.keyCount(), 0.0);
+    out.y.assign(model.keyCount(), 0.0);
+    const double span = std::max(1, board.width() - 1);
+    out.height = std::max(0, board.height() - 1) / span;
+    out.keys_across = span;
+    for (int y = 0; y < board.height(); ++y) {
+        for (int x = 0; x < board.width(); ++x) {
+            if (const auto key = board.index(x, y); key && *key < out.x.size()) {
+                out.x[*key] = x / span;
+                out.y[*key] = y / span;
+            }
+        }
+    }
+    return out;
+}
+
 std::optional<std::size_t> GameBoard::index(int x, int y) const {
     if (x < 0 || y < 0 || x >= width_ || y >= height_) {
         return std::nullopt;
@@ -70,7 +90,7 @@ void GameInput::attach(KeyActivityProviderPtr provider) {
 }
 
 void GameInput::reset() {
-    last_poll_ = provider_ ? provider_->nowSeconds() : 0.0;
+    cursor_ = provider_ ? provider_->latestSequence() : 0;
 }
 
 std::vector<std::size_t> GameInput::pollIndices(const KeyboardModel& model) {
@@ -79,13 +99,11 @@ std::vector<std::size_t> GameInput::pollIndices(const KeyboardModel& model) {
         return out;
     }
 
-    const double now = provider_->nowSeconds();
-    // Ask for exactly the window since the last poll so no press is handled
-    // twice and none is missed between frames.
-    const double window = std::max(0.0, now - last_poll_);
-    last_poll_ = now;
-
-    for (const auto& event : provider_->recentEvents(window)) {
+    // Every press exactly once. Reading "the window since the last poll" took
+    // two clock readings that could disagree by microseconds, so a press on
+    // the boundary was occasionally dropped or handed out twice -- a double
+    // rotate in tetris, a skipped turn in snake.
+    for (const auto& event : provider_->eventsSince(cursor_)) {
         if (event.key_index < model.keyCount()) {
             out.push_back(event.key_index);
         }

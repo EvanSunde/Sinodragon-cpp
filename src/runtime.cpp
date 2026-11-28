@@ -94,6 +94,7 @@ Runtime::Runtime(RuntimeConfig config, std::string config_path, const ConfigLoad
     frame_interval_ms_.store(std::max(1, static_cast<int>(config.frame_interval.count())));
     reactive_frame_interval_ms_.store(config.reactive_frame_interval_ms);
     min_send_interval_ms_.store(config.min_send_interval_ms);
+    transition_ms_.store(config.transition_ms);
     brightness_.store(std::clamp(config.brightness, 0, 100));
     watch_config_on_start_ = config.config_watch_mode;
 
@@ -226,9 +227,12 @@ void Runtime::renderLoop() {
 
         bool animated = false;
         bool reactive = false;
+        bool fading = false;
         {
             std::lock_guard<std::mutex> guard(engine_mutex_);
-            animated = engine_.hasAnimatedEnabled();
+            fading = fade_active_;
+            // A crossfade animates even between two static profiles.
+            animated = engine_.hasAnimatedEnabled() || fading;
             reactive = engine_.hasReactiveEnabled();
         }
 
@@ -260,10 +264,28 @@ void Runtime::renderLoop() {
             key_activity_->secondsSinceLastPress() < 3.0) {
             interval_ms = boost_ms;
         }
+        // A crossfade ticks at the smooth rate too: at 100 ms it was four
+        // visible steps.
+        if (fading && boost_ms > 0 && boost_ms < interval_ms) {
+            interval_ms = boost_ms;
+        }
         const auto wait_for = animated ? std::chrono::milliseconds(interval_ms)
                                        : std::chrono::milliseconds(200);
         loop_cv_.wait_for(lock, wait_for, [this]() { return stop_.load() || dirty_.load(); });
     }
+}
+
+void Runtime::beginTransitionLocked() {
+    const int ms = transition_ms_.load();
+    if (ms <= 0 || last_output_.size() != model_.keyCount()) {
+        fade_active_ = false;
+        return;
+    }
+    // From whatever is showing now -- mid-fade included, so a quick second
+    // switch glides on from where the first one had got to.
+    fade_from_ = last_output_;
+    fade_start_ = std::chrono::steady_clock::now();
+    fade_active_ = true;
 }
 
 bool Runtime::renderAndPush(double time_seconds, bool force) {
@@ -271,7 +293,29 @@ bool Runtime::renderAndPush(double time_seconds, bool force) {
     {
         std::lock_guard<std::mutex> guard(engine_mutex_);
         engine_.renderFrame(time_seconds);
-        payload = model_.encodeFrame(engine_.frame(), brightness_.load() / 100.0);
+        const KeyColorFrame& rendered = engine_.frame();
+        if (fade_active_ && baseOverriddenLocked()) {
+            fade_active_ = false;  // a game or the overlay took over: show it now
+        }
+        if (fade_active_ && fade_from_.size() == rendered.size()) {
+            const double length = std::max(1, transition_ms_.load()) / 1000.0;
+            const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                                           fade_start_).count() / length;
+            if (t >= 1.0) {
+                fade_active_ = false;
+                last_output_ = rendered;
+            } else {
+                const double eased = t * t * (3.0 - 2.0 * t);  // smoothstep
+                last_output_ = rendered;
+                for (std::size_t k = 0; k < rendered.size(); ++k) {
+                    last_output_.setColor(k, mixColors(fade_from_.color(k), rendered.color(k), eased));
+                }
+            }
+        } else {
+            fade_active_ = false;
+            last_output_ = rendered;
+        }
+        payload = model_.encodeFrame(last_output_, brightness_.load() / 100.0);
     }
     // Device I/O happens outside the engine lock: a stalled USB write must
     // never block a command coming in from the CLI or the control socket.
@@ -299,7 +343,7 @@ void Runtime::blank() {
 
 // --- Composition -----------------------------------------------------------
 
-bool Runtime::applyProfileLocked(const std::string& profile) {
+bool Runtime::applyProfileLocked(const std::string& profile, bool fade) {
     if (!hypr_) {
         return false;
     }
@@ -312,6 +356,7 @@ bool Runtime::applyProfileLocked(const std::string& profile) {
     std::vector<std::vector<bool>> resized = masks->second;
     resized.resize(engine_.presetCount(), std::vector<bool>(model_.keyCount(), true));
 
+    const bool changed = profile != active_profile_;
     active_profile_ = profile;
 
     if (baseOverriddenLocked()) {
@@ -323,6 +368,9 @@ bool Runtime::applyProfileLocked(const std::string& profile) {
         return true;
     }
 
+    if (fade && changed) {
+        beginTransitionLocked();
+    }
     current_masks_ = resized;
     current_draw_list_ = order->second;
     engine_.setPresetMasks(resized, true);
@@ -383,7 +431,7 @@ void Runtime::activateProfileForWindow(const std::string& window_class, const st
             revert_profile_ = profile;
             return;
         }
-        applyProfileLocked(profile);
+        applyProfileLocked(profile, true);
     }
     wake();
 }
@@ -412,7 +460,7 @@ std::string Runtime::shortcutForWindow(const std::string& window_class,
 void Runtime::activateProfile(const std::string& profile) {
     {
         std::lock_guard<std::mutex> guard(engine_mutex_);
-        applyProfileLocked(profile);
+        applyProfileLocked(profile, true);
     }
     wake();
 }
@@ -567,6 +615,7 @@ std::string Runtime::reload() {
         frame_interval_ms_.store(std::max(1, static_cast<int>(fresh.frame_interval.count())));
         reactive_frame_interval_ms_.store(fresh.reactive_frame_interval_ms);
         min_send_interval_ms_.store(fresh.min_send_interval_ms);
+        transition_ms_.store(fresh.transition_ms);
 
         // Preset indices are rebuilt from scratch, so any override or cached
         // composition pointing at the old ones has to go.
@@ -797,7 +846,7 @@ std::string Runtime::cmdProfile(const std::string& args) {
         std::lock_guard<std::mutex> guard(engine_mutex_);
         // Remember where to go back to before the hold overwrites it.
         const std::string previous = temporary_profile_active_ ? revert_profile_ : active_profile_;
-        applied = applyProfileLocked(name);
+        applied = applyProfileLocked(name, true);
         if (applied) {
             if (hold.count() > 0) {
                 temporary_profile_active_ = true;
@@ -832,9 +881,9 @@ void Runtime::expireTemporaryProfileIfDue() {
         revert_profile_.clear();
 
         if (!revert_to.empty()) {
-            applyProfileLocked(revert_to);
+            applyProfileLocked(revert_to, true);
         } else if (hypr_ && !hypr_->default_profile.empty()) {
-            applyProfileLocked(hypr_->default_profile);
+            applyProfileLocked(hypr_->default_profile, true);
         }
     }
     wake();
