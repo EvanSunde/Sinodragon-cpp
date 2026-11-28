@@ -45,7 +45,9 @@ void ReactionDiffusionPreset::configure(const ParameterMap& params) {
     param::number(params, "feed", feed_);
     param::number(params, "kill", kill_);
     if (param::integer(params, "steps", steps_per_frame_)) steps_per_frame_ = std::max(1, steps_per_frame_);
-    if (param::number(params, "zoom", zoom_)) zoom_ = std::max(0.25, zoom_);
+    // The grid wraps, so zooming past a few dozen repeats only shows noise;
+    // the cap also keeps the cell maths inside an int for any finite value.
+    if (param::number(params, "zoom", zoom_)) zoom_ = std::clamp(zoom_, 0.25, 64.0);
     param::number(params, "speed", speed_);
     if (auto it = params.find("color_a"); it != params.end()) color_a_ = parseHexColor(it->second);
     if (auto it = params.find("color_b"); it != params.end()) color_b_ = parseHexColor(it->second);

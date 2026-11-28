@@ -104,6 +104,17 @@ void testStarMatrixDefault(const PresetRegistry& registry, const KeyboardModel& 
     check(stars->describe().params.front().default_value == "#FFFFFF", "star_matrix describes `star` as white");
 }
 
+// A huge but valid zoom used to overflow an int cast in render() and crash.
+void testReactionDiffusionHugeZoom(const PresetRegistry& registry, const KeyboardModel& model) {
+    auto rd = registry.create("reaction_diffusion");
+    rd->configure({{"zoom", "1e20"}});
+    KeyColorFrame frame(model.keyCount());
+    for (double t = 0.0; t < 0.5; t += 0.05) {
+        rd->render(model, t, frame);
+    }
+    check(true, "reaction_diffusion survives zoom = 1e20");
+}
+
 // --- system_meter ------------------------------------------------------------------
 
 void testSystemMeterCustomCase(const PresetRegistry& registry, const KeyboardModel& model) {
@@ -312,6 +323,7 @@ int main(int argc, char** argv) {
 
     testOrientation(registry, model);
     testStarMatrixDefault(registry, model);
+    testReactionDiffusionHugeZoom(registry, model);
     testSystemMeterCustomCase(registry, model);
     testBreakoutLives(model);
     testMatrixRainDirections(registry, model);
