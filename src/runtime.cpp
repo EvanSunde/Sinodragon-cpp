@@ -93,6 +93,7 @@ Runtime::Runtime(RuntimeConfig config, std::string config_path, const ConfigLoad
       hypr_(std::move(config.hypr)) {
     frame_interval_ms_.store(std::max(1, static_cast<int>(config.frame_interval.count())));
     reactive_frame_interval_ms_.store(config.reactive_frame_interval_ms);
+    min_send_interval_ms_.store(config.min_send_interval_ms);
     brightness_.store(std::clamp(config.brightness, 0, 100));
     watch_config_on_start_ = config.config_watch_mode;
 
@@ -190,6 +191,12 @@ void Runtime::renderLoop() {
     // attempts. Without this a static profile -- which only renders when
     // something changes -- left the keyboard dark after a replug.
     bool resend = false;
+    bool force = false;
+    // When the last frame went out. Frames are never sent closer together
+    // than min_send_interval_ms: a keypress wakes this loop at once, and fast
+    // typing on top of a 30 fps tick used to produce writes a few ms apart --
+    // the keyboard's controller answered one with EPROTO and reset itself.
+    auto last_push = std::chrono::steady_clock::time_point{};
     // Boot time racing ahead of steady time means the machine was suspended.
     // The keyboard is reset by USB on resume and may come back dark even
     // though its handle still works, so push the frame again.
@@ -203,9 +210,19 @@ void Runtime::renderLoop() {
         if ((boot_now - last_boot) - (steady_now - last_steady) > std::chrono::seconds(2)) {
             std::cout << "[Runtime] Resumed from suspend; refreshing the keyboard.\n";
             resend = true;
+            force = true;
         }
         last_boot = boot_now;
         last_steady = steady_now;
+
+        const auto min_gap = std::chrono::milliseconds(std::max(0, min_send_interval_ms_.load()));
+        if (steady_now - last_push < min_gap) {
+            // Too soon after the last frame: wait out the gap (anything that
+            // woke us is still pending in dirty_), then go round again.
+            loop_cv_.wait_for(lock, min_gap - (steady_now - last_push),
+                              [this]() { return stop_.load(); });
+            continue;
+        }
 
         bool animated = false;
         bool reactive = false;
@@ -221,7 +238,9 @@ void Runtime::renderLoop() {
             const double elapsed =
                 std::chrono::duration<double>(std::chrono::steady_clock::now() - start_time_).count();
             lock.unlock();
-            resend = !renderAndPush(elapsed);
+            resend = !renderAndPush(elapsed, force);
+            force = false;
+            last_push = std::chrono::steady_clock::now();
             lock.lock();
         }
 
@@ -247,7 +266,7 @@ void Runtime::renderLoop() {
     }
 }
 
-bool Runtime::renderAndPush(double time_seconds) {
+bool Runtime::renderAndPush(double time_seconds, bool force) {
     std::vector<std::uint8_t> payload;
     {
         std::lock_guard<std::mutex> guard(engine_mutex_);
@@ -256,7 +275,15 @@ bool Runtime::renderAndPush(double time_seconds) {
     }
     // Device I/O happens outside the engine lock: a stalled USB write must
     // never block a command coming in from the CLI or the control socket.
-    return transport_->sendFrame(model_, payload);
+    //
+    // A frame identical to the one the device already shows is not sent
+    // again: a held profile with nothing moving costs no USB traffic.
+    if (!force && last_send_ok_ && payload == last_payload_) {
+        return true;
+    }
+    last_send_ok_ = transport_->sendFrame(model_, payload);
+    last_payload_ = std::move(payload);
+    return last_send_ok_;
 }
 
 void Runtime::blank() {
@@ -539,6 +566,7 @@ std::string Runtime::reload() {
         brightness_.store(std::clamp(fresh.brightness, 0, 100));
         frame_interval_ms_.store(std::max(1, static_cast<int>(fresh.frame_interval.count())));
         reactive_frame_interval_ms_.store(fresh.reactive_frame_interval_ms);
+        min_send_interval_ms_.store(fresh.min_send_interval_ms);
 
         // Preset indices are rebuilt from scratch, so any override or cached
         // composition pointing at the old ones has to go.

@@ -365,7 +365,7 @@ What each effect does out of the box:
 | `doom_fire` | The key catches fire and feeds flames that climb the board; a held key keeps burning |
 | `matrix_rain` | A streak drops from the key |
 | `reaction_diffusion` | Seeds the pattern at the key, with a soft glow |
-| `space_colonization` | Grows vines toward the keys you press (`reactive = true` to enable) |
+| `space_colonization` | A press seeds a vine, or gives the growing one a new target to reach for |
 | `reactive_ripple` | Rings, as before, now round and the right way up |
 | `static_color`, `key_map` | Off by default; `reactive = true` for a glow |
 
