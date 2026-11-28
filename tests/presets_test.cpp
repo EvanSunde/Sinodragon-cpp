@@ -2,6 +2,7 @@
 //
 //   ctest --test-dir build        (or: build/presets_test tests)
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -78,6 +79,26 @@ void testOrientation(const PresetRegistry& registry, const KeyboardModel& model)
           "doom_fire has not reached the top row (Esc, Del) after one step");
 }
 
+// --- Defaults ---------------------------------------------------------------------
+
+void testStarMatrixDefault(const PresetRegistry& registry, const KeyboardModel& model) {
+    // With no settings at all, some stars must show.
+    auto stars = registry.create("star_matrix");
+    stars->configure({});
+    KeyColorFrame frame(model.keyCount());
+    int brightest = 0;
+    bool white = true;
+    for (double t = 0.0; t < 4.0; t += 0.05) {
+        stars->render(model, t, frame);
+        for (const auto& c : frame.colors()) {
+            brightest = std::max(brightest, brightness(c));
+            white = white && c.r == c.g && c.g == c.b;
+        }
+    }
+    check(brightest > 300 && white, "star_matrix without `star` twinkles white");
+    check(stars->describe().params.front().default_value == "#FFFFFF", "star_matrix describes `star` as white");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -86,6 +107,7 @@ int main(int argc, char** argv) {
     const PresetRegistry registry = builtinPresets();
 
     testOrientation(registry, model);
+    testStarMatrixDefault(registry, model);
 
     std::cout << (failures == 0 ? "\nAll checks passed.\n" : "\n" + std::to_string(failures) + " check(s) failed.\n");
     return failures == 0 ? 0 : 1;
