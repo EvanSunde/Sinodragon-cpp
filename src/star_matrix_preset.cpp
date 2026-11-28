@@ -45,11 +45,11 @@ void StarMatrixPreset::configure(const ParameterMap& params) {
     if (auto it = params.find("background"); it != params.end()) {
         background_ = parseHexColor(it->second);
     }
-    if (auto it = params.find("density"); it != params.end()) {
-        density_ = std::clamp(std::stod(it->second), 0.0, 1.0);
+    if (param::number(params, "density", density_)) {
+        density_ = std::clamp(density_, 0.0, 1.0);
     }
-    if (auto it = params.find("speed"); it != params.end()) {
-        speed_ = std::max(0.0, std::stod(it->second));
+    if (param::number(params, "speed", speed_)) {
+        speed_ = std::max(0.0, speed_);
     }
 }
 

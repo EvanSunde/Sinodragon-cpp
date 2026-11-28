@@ -54,6 +54,17 @@ namespace color {
 
 }  // namespace color
 
+// Numeric settings. A value that is not a finite number leaves `target` as it
+// was, so one typo keeps that setting's previous value instead of throwing out
+// of configure() and rejecting the whole config. Returns whether it was set.
+namespace param {
+
+bool number(const ParameterMap& params, const char* key, double& target);
+// Integers accept "3" and "3.0"; fractions are truncated, as std::stoi did.
+bool integer(const ParameterMap& params, const char* key, int& target);
+
+}  // namespace param
+
 inline bool operator==(const RgbColor& lhs, const RgbColor& rhs) {
     return lhs.r == rhs.r && lhs.g == rhs.g && lhs.b == rhs.b;
 }

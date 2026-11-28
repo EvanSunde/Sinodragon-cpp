@@ -99,14 +99,14 @@ std::string SmokePreset::id() const { return "smoke"; }
 
 void SmokePreset::configure(const ParameterMap& params) {
     fx_.configure(params);
-    if (auto it = params.find("speed"); it != params.end()) speed_ = std::stod(it->second);
-    if (auto it = params.find("scale"); it != params.end()) scale_ = std::stod(it->second);
-    if (auto it = params.find("octaves"); it != params.end()) octaves_ = std::max(1, std::stoi(it->second));
-    if (auto it = params.find("persistence"); it != params.end()) persistence_ = std::stod(it->second);
-    if (auto it = params.find("lacunarity"); it != params.end()) lacunarity_ = std::stod(it->second);
-    if (auto it = params.find("drift_x"); it != params.end()) drift_x_ = std::stod(it->second);
-    if (auto it = params.find("drift_y"); it != params.end()) drift_y_ = std::stod(it->second);
-    if (auto it = params.find("contrast"); it != params.end()) contrast_ = std::max(0.0, std::stod(it->second));
+    param::number(params, "speed", speed_);
+    param::number(params, "scale", scale_);
+    if (param::integer(params, "octaves", octaves_)) octaves_ = std::max(1, octaves_);
+    param::number(params, "persistence", persistence_);
+    param::number(params, "lacunarity", lacunarity_);
+    param::number(params, "drift_x", drift_x_);
+    param::number(params, "drift_y", drift_y_);
+    if (param::number(params, "contrast", contrast_)) contrast_ = std::max(0.0, contrast_);
     if (auto it = params.find("color_low"); it != params.end()) color_low_ = parseHexColor(it->second);
     if (auto it = params.find("color_high"); it != params.end()) color_high_ = parseHexColor(it->second);
 

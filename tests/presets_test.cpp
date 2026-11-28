@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -255,6 +256,53 @@ void testNoDeadSettings(const PresetRegistry& registry) {
     }
 }
 
+// --- Bad values ----------------------------------------------------------------------
+
+// A typo in one number must not throw out of configure(): that rejects the
+// whole config. Every numeric setting any effect describes is tried on every
+// effect, so settings an effect reads but does not describe are covered when
+// another effect describes the same name.
+void testBadNumbers(const PresetRegistry& registry, const KeyboardModel& model) {
+    std::set<std::string> numeric;
+    for (const auto& id : registry.listPresetIds()) {
+        for (const auto& p : registry.create(id)->describe().params) {
+            if (p.type == ParamSpec::Type::Float || p.type == ParamSpec::Type::Int) numeric.insert(p.key);
+        }
+    }
+    for (const char* extra : {"width", "height", "saturation", "value", "step_interval", "speed"}) numeric.insert(extra);
+
+    for (const auto& id : registry.listPresetIds()) {
+        for (const char* junk : {"abc", "", "1e999", "nan", "inf"}) {
+            ParameterMap params;
+            for (const auto& key : numeric) params[key] = junk;
+            std::string error;
+            try {
+                auto preset = registry.create(id);
+                preset->configure(params);
+                KeyColorFrame frame(model.keyCount());
+                preset->render(model, 1.0, frame);
+                preset->render(model, 1.1, frame);
+            } catch (const std::exception& ex) {
+                error = ex.what();
+            }
+            check(error.empty(), id + " shrugs off numbers set to \"" + junk + "\"" +
+                                     (error.empty() ? "" : " (" + error + ")"));
+        }
+    }
+
+    // ...and the bad setting keeps its previous value, not some fallback.
+    auto stars = registry.create("star_matrix");
+    stars->configure({{"density", "0"}, {"background", "#000000"}});
+    stars->configure({{"density", "lots"}});
+    KeyColorFrame sky(model.keyCount());
+    int lit = 0;
+    for (double t = 0.0; t < 4.0; t += 0.1) {
+        stars->render(model, t, sky);
+        for (const auto& c : sky.colors()) lit += brightness(c) > 0;
+    }
+    check(lit == 0, "a bad number keeps the previous value (density stays 0, no stars)");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -268,6 +316,7 @@ int main(int argc, char** argv) {
     testBreakoutLives(model);
     testMatrixRainDirections(registry, model);
     testNoDeadSettings(registry);
+    testBadNumbers(registry, model);
 
     std::cout << (failures == 0 ? "\nAll checks passed.\n" : "\n" + std::to_string(failures) + " check(s) failed.\n");
     return failures == 0 ? 0 : 1;

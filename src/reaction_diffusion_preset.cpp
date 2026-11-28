@@ -38,15 +38,15 @@ std::string ReactionDiffusionPreset::id() const { return "reaction_diffusion"; }
 
 void ReactionDiffusionPreset::configure(const ParameterMap& params) {
     fx_.configure(params);
-    if (auto it = params.find("width"); it != params.end()) width_ = std::max(8, std::stoi(it->second));
-    if (auto it = params.find("height"); it != params.end()) height_ = std::max(8, std::stoi(it->second));
-    if (auto it = params.find("du"); it != params.end()) du_ = std::stod(it->second);
-    if (auto it = params.find("dv"); it != params.end()) dv_ = std::stod(it->second);
-    if (auto it = params.find("feed"); it != params.end()) feed_ = std::stod(it->second);
-    if (auto it = params.find("kill"); it != params.end()) kill_ = std::stod(it->second);
-    if (auto it = params.find("steps"); it != params.end()) steps_per_frame_ = std::max(1, std::stoi(it->second));
-    if (auto it = params.find("zoom"); it != params.end()) zoom_ = std::max(0.25, std::stod(it->second));
-    if (auto it = params.find("speed"); it != params.end()) speed_ = std::stod(it->second);
+    if (param::integer(params, "width", width_)) width_ = std::max(8, width_);
+    if (param::integer(params, "height", height_)) height_ = std::max(8, height_);
+    param::number(params, "du", du_);
+    param::number(params, "dv", dv_);
+    param::number(params, "feed", feed_);
+    param::number(params, "kill", kill_);
+    if (param::integer(params, "steps", steps_per_frame_)) steps_per_frame_ = std::max(1, steps_per_frame_);
+    if (param::number(params, "zoom", zoom_)) zoom_ = std::max(0.25, zoom_);
+    param::number(params, "speed", speed_);
     if (auto it = params.find("color_a"); it != params.end()) color_a_ = parseHexColor(it->second);
     if (auto it = params.find("color_b"); it != params.end()) color_b_ = parseHexColor(it->second);
 

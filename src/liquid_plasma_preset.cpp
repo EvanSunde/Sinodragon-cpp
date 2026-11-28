@@ -58,14 +58,12 @@ std::string LiquidPlasmaPreset::id() const { return "liquid_plasma"; }
 
 void LiquidPlasmaPreset::configure(const ParameterMap& params) {
     fx_.configure(params);
-    if (auto it = params.find("speed"); it != params.end()) speed_ = std::stod(it->second);
-    if (auto it = params.find("scale"); it != params.end()) scale_ = std::stod(it->second);
-    if (auto it = params.find("saturation"); it != params.end()) saturation_ = std::stod(it->second);
-    if (auto it = params.find("value"); it != params.end()) value_ = std::stod(it->second);
-    if (auto it = params.find("wave_complexity"); it != params.end()) {
-        try { wave_complexity_ = std::stoi(it->second); } catch (...) {}
-        if (wave_complexity_ < 1) wave_complexity_ = 1;
-        if (wave_complexity_ > 10) wave_complexity_ = 10;
+    param::number(params, "speed", speed_);
+    param::number(params, "scale", scale_);
+    param::number(params, "saturation", saturation_);
+    param::number(params, "value", value_);
+    if (param::integer(params, "wave_complexity", wave_complexity_)) {
+        wave_complexity_ = std::clamp(wave_complexity_, 1, 10);
     }
     if (auto it = params.find("mix_mode"); it != params.end()) {
         std::string m = it->second; std::transform(m.begin(), m.end(), m.begin(), [](unsigned char c){ return static_cast<char>(std::tolower(c)); });

@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdlib>
+#include <limits>
 
 namespace kb::cfg {
 
@@ -67,6 +69,35 @@ std::vector<RgbColor> palette(const std::string& text) {
 }
 
 }  // namespace color
+
+namespace param {
+
+bool number(const ParameterMap& params, const char* key, double& target) {
+    const auto it = params.find(key);
+    if (it == params.end()) {
+        return false;
+    }
+    const char* text = it->second.c_str();
+    char* end = nullptr;
+    const double value = std::strtod(text, &end);
+    if (end == text || !std::isfinite(value)) {
+        return false;
+    }
+    target = value;
+    return true;
+}
+
+bool integer(const ParameterMap& params, const char* key, int& target) {
+    double value = 0.0;
+    if (!number(params, key, value) || value < std::numeric_limits<int>::min() ||
+        value > std::numeric_limits<int>::max()) {
+        return false;
+    }
+    target = static_cast<int>(value);
+    return true;
+}
+
+}  // namespace param
 
 BlendMode parseBlendMode(const std::string& name, bool* ok) {
     std::string lowered;

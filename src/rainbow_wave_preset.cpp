@@ -51,18 +51,10 @@ std::string RainbowWavePreset::id() const {
 
 void RainbowWavePreset::configure(const ParameterMap& params) {
     fx_.configure(params);
-    if (auto it = params.find("speed"); it != params.end()) {
-        speed_ = std::stod(it->second);
-    }
-    if (auto it = params.find("scale"); it != params.end()) {
-        scale_ = std::stod(it->second);
-    }
-    if (auto it = params.find("saturation"); it != params.end()) {
-        saturation_ = std::stod(it->second);
-    }
-    if (auto it = params.find("value"); it != params.end()) {
-        value_ = std::stod(it->second);
-    }
+    param::number(params, "speed", speed_);
+    param::number(params, "scale", scale_);
+    param::number(params, "saturation", saturation_);
+    param::number(params, "value", value_);
     if (auto it = params.find("tint"); it != params.end()) {
         // parse #RRGGBB
         const std::string& v = it->second;
