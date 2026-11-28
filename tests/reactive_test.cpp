@@ -215,13 +215,25 @@ int main(int argc, char** argv) {
         fire.configure({{"reactive", "false"}});
         fire.setKeyActivityProvider(bus);
         KeyColorFrame frame(model.keyCount());
-        for (int i = 0; i <= 120; ++i) fire.render(model, 0.01 + i * 0.033, frame);
-        auto rowLuma = [&](const char* a, const char* b) {
+        // Fire is random, so compare averages over many frames: a single
+        // frame can have one tall flame anywhere (this check used to fail
+        // about one run in twelve on exactly that).
+        double bottom = 0.0, top = 0.0, right = 0.0;
+        int samples = 0;
+        auto pair = [&](const char* a, const char* b) {
             return (luma(frame.color(*model.indexForKey(a))) + luma(frame.color(*model.indexForKey(b)))) / 2.0;
         };
-        const double bottom = rowLuma("Ctrl", "Alt");
-        const double top = rowLuma("F3", "F7");
-        const double right = rowLuma("Del", "PgDn");
+        for (int i = 0; i <= 300; ++i) {
+            fire.render(model, 0.01 + i * 0.033, frame);
+            if (i < 60) continue;  // let the fire build first
+            bottom += pair("Ctrl", "Alt");
+            top += pair("F3", "F7");
+            right += pair("Del", "PgDn");
+            ++samples;
+        }
+        bottom /= samples;
+        top /= samples;
+        right /= samples;
         check(bottom > top, "doom_fire: hotter at the bottom row than at the top (" +
                                 std::to_string(static_cast<int>(bottom)) + " vs " +
                                 std::to_string(static_cast<int>(top)) + ")");
