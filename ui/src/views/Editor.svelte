@@ -8,7 +8,7 @@
   import { app, live, edit, editProfile, effectsById, toast, go, backend, resumeAuto } from '../lib/state.svelte.js';
   import { ownerOf } from '../lib/frames.js';
   import { errorsAt } from '../lib/validate.js';
-  import { addLayer, defaultsFor, randomize, activate, renameProfile, duplicateProfile } from '../lib/actions.js';
+  import { addLayer, defaultsFor, randomize, activate, renameProfile, duplicateProfile, REACTION_GROUP } from '../lib/actions.js';
 
   const name = $derived(app.editing && app.draft.profiles[app.editing] ? app.editing : Object.keys(app.draft.profiles)[0]);
   const prof = $derived(app.draft.profiles[name]);
@@ -131,7 +131,8 @@
       if (!g.has(k)) g.set(k, []);
       g.get(k).push(p);
     }
-    return [...g.entries()];
+    const rank = (k) => (k === 'Advanced' ? 3 : k === REACTION_GROUP ? 2 : k === 'Own reaction' ? 1.5 : 0);
+    return [...g.entries()].sort((a, b) => rank(a[0]) - rank(b[0]));
   });
   const addable = $derived(app.effects.filter((e) => !addQ || e.name.toLowerCase().includes(addQ.toLowerCase()) || e.id.includes(addQ.toLowerCase())));
   const swatch = (l) => {
@@ -139,6 +140,14 @@
     const cs = [p.colors, p.palette].find(Array.isArray) || [p.color, p.color_low, p.color_a, p.background, p.base_color, p.star, p.color_high, p.color_b, p.color_tip].filter(Boolean);
     return cs.length ? `linear-gradient(135deg, ${cs.length > 1 ? cs.join(',') : `${cs[0]},${cs[0]}`})` : 'linear-gradient(135deg,#8b6cff,#00d8ff)';
   };
+  async function testPress() {
+    try {
+      const { key } = await backend.testPress();
+      toast(`Pressed ${key}`, { kind: 'info', short: true });
+    } catch (err) {
+      toast(err.message, { kind: 'err' });
+    }
+  }
   const order = $derived(layers.map((_, i) => i).reverse()); // top-most first
 </script>
 
@@ -303,8 +312,18 @@
 
         {#each groups as [g, params]}
           {#if g !== 'Advanced' || showAdvanced}
-            <div class="section">
-              <h3>{g}</h3>
+            <div class="section" class:reaction={g === REACTION_GROUP}>
+              {#if g === REACTION_GROUP}
+                <div class="rhead">
+                  <div><h3>{g}</h3>
+                    <p class="faint small">How keys light up under your fingers. The same settings work on every effect that reacts.</p></div>
+                  <span class="grow"></span>
+                  <button class="btn sm" onclick={testPress} title="Fire a pretend keypress on a random key, on screen and on the keyboard">
+                    <Icon name="zap" size={13} /> Press to test</button>
+                </div>
+              {:else}
+                <h3>{g === 'Own reaction' ? `${eff.name}'s own reaction` : g}</h3>
+              {/if}
               <div class="params">
                 {#each params as p (p.key)}
                   <ParamControl {p} value={layer.params[p.key]} has={p.key in layer.params} set={(v, c) => setParam(p.key, v, c)}
@@ -393,6 +412,9 @@
   .section > select { margin: 0 12px; }
   .params { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 2px 8px; }
   .comp { grid-template-columns: 1fr; }
+  .section.reaction { margin: 8px 0; padding: 12px 4px 6px; border-radius: 12px; background: linear-gradient(135deg, var(--accent-soft), transparent 60%); border: 1px solid var(--line); }
+  .rhead { display: flex; align-items: flex-start; gap: 10px; padding: 0 12px; }
+  .rhead p { margin: 2px 0 0; }
   .param { display: grid; gap: 6px; padding: 8px 12px; }
   .ph { display: flex; align-items: center; gap: 4px; font-weight: 550; font-size: 13px; }
   .seg { display: inline-flex; background: var(--bg-2); border: 1px solid var(--line-2); border-radius: 8px; padding: 2px; gap: 2px; justify-self: start; flex-wrap: wrap; }

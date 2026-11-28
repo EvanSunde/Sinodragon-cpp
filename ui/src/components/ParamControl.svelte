@@ -109,6 +109,30 @@
         <button class="swatch big add" type="button" aria-label="Add colour" onclick={() => set([...list, list[list.length - 1] || '#ffffff'], false)}><Icon name="plus" size={14} /></button>
       </div>
     </div>
+  {:else if p.type === 'enum' && p.open}
+    {@const opts = (p.options || []).map((o) => (typeof o === 'string' ? o : o.value))}
+    {@const custom = !opts.includes(v)}
+    <div class="open-enum">
+      <div class="seg" role="radiogroup" aria-label={p.key}>
+        {#each opts as o}
+          <button type="button" role="radio" aria-checked={v === o} class:on={v === o} onclick={() => set(o, false)}>{o}</button>
+        {/each}
+        <button type="button" role="radio" aria-checked={custom} class:on={custom}
+          onclick={() => { if (!custom) set(p.key.includes('color') ? '#FFFFFF' : '', false); }}>{p.key.includes('color') ? 'colour' : 'custom'}</button>
+      </div>
+      {#if custom}
+        {#if p.key.includes('color')}
+          <div class="color-row">
+            <label class="swatch" style="background:{/^#[0-9a-f]{6}$/i.test(v) ? v : '#000'}">
+              <input type="color" value={/^#[0-9a-f]{6}$/i.test(v) ? v : '#ffffff'} aria-label="{p.key} colour picker" oninput={(e) => set(e.currentTarget.value, true)} />
+            </label>
+            <input class="input mono" class:invalid={!!err} value={v} spellcheck="false" aria-label="{p.key} value" oninput={(e) => set(e.currentTarget.value.trim(), true)} />
+          </div>
+        {:else}
+          <input {id} class="input" value={v ?? ''} aria-label="{p.key} value" oninput={(e) => set(e.currentTarget.value, true)} />
+        {/if}
+      {/if}
+    </div>
   {:else if p.type === 'enum'}
     {@const opts = (p.options || []).map((o) => (typeof o === 'string' ? o : o.value))}
     {#if opts.length <= 4}
@@ -179,6 +203,7 @@
   .seg { display: inline-flex; background: var(--bg-2); border: 1px solid var(--line-2); border-radius: 8px; padding: 2px; gap: 2px; flex-wrap: wrap; }
   .seg button { border: 0; background: transparent; padding: 4px 10px; border-radius: 6px; color: var(--text-2); font-size: 12.5px; }
   .seg button.on { background: var(--accent); color: #fff; }
+  .open-enum { display: grid; gap: 8px; }
   .keys { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
   .chip .x { border: 0; background: none; padding: 0 0 0 2px; color: inherit; opacity: .6; }
   .chip.err { background: var(--err-soft); color: var(--err); }

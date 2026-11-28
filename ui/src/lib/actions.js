@@ -2,11 +2,17 @@
 // and command palette.
 import { app, edit, toast, editProfile, backend, canon } from './state.svelte.js';
 
+export const REACTION_GROUP = 'Reacting to typing';
+const REACTION_GROUPS = new Set([REACTION_GROUP, 'Own reaction', 'Reactive']);
+
 export function defaultsFor(effectId) {
   const eff = app.effects.find((e) => e.id === effectId);
   const params = {};
-  for (const p of eff?.params || []) if (!p.group || p.group !== 'Reactive') {
-    if (p.optional) continue;
+  for (const p of eff?.params || []) {
+    // Reaction settings stay unset: the effect's own default applies, and
+    // writing any reactive_* key would switch reactions on for effects (like
+    // a static colour) that are calm by default.
+    if (p.optional || p.key.startsWith('reactive') || REACTION_GROUPS.has(p.group)) continue;
     params[p.key] = Array.isArray(p.default) ? [...p.default] : p.default;
   }
   return params;
@@ -113,7 +119,7 @@ export function randomize(profile, index) {
   edit((d) => {
     const L = d.profiles[profile].layers[index];
     for (const p of eff.params) {
-      if (p.group === 'Advanced') continue;
+      if (p.group === 'Advanced' || REACTION_GROUPS.has(p.group)) continue;
       if (p.type === 'float' || p.type === 'int') {
         // Stay in the middle of the range: the extremes are rarely pretty.
         const span = p.max - p.min;

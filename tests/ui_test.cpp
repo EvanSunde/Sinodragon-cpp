@@ -119,6 +119,26 @@ void testSchemas(const PresetRegistry& registry) {
         check(configured, at + "configure() accepts all the defaults");
     }
     check(params > 150, "effects describe their settings (" + std::to_string(params) + ")");
+
+    // The shared keypress reaction is described with each effect's own default.
+    auto reactiveDefault = [&](const std::string& id) {
+        for (const auto& p : registry.create(id)->describe().params) {
+            if (p.key == "reactive") return p.default_value;
+        }
+        return std::string("missing");
+    };
+    for (const char* id : {"liquid_plasma", "smoke", "rainbow_wave", "star_matrix", "doom_fire", "matrix_rain",
+                           "reaction_diffusion", "space_colonization", "reactive_ripple"}) {
+        check(reactiveDefault(id) == "true", std::string(id) + " reacts to typing by default");
+    }
+    for (const char* id : {"static_color", "key_map"}) {
+        check(reactiveDefault(id) == "false", std::string(id) + " does not react unless asked");
+    }
+    bool color_open = false;
+    for (const auto& p : registry.create("smoke")->describe().params) {
+        if (p.key == "reactive_color") color_open = p.open && p.group == "Reacting to typing";
+    }
+    check(color_open, "reactive_color takes auto, rainbow or a colour, in the shared section");
 }
 
 // --- Config model ------------------------------------------------------------
@@ -470,6 +490,12 @@ void testWebServer(const ConfigLoader& loader, const fs::path& dir) {
     clear["clear"] = Value(true);
     http.status("POST", "/api/live", {token, json}, clear.dump());
     check(runtime.statusJson()["live_profile"].str().empty(), "a live edit can be cleared");
+
+    // A pretend keypress for previewing reactions reaches the key bus.
+    const auto before_press = runtime.keyActivity()->latestSequence();
+    const Value pressed = body(http.response("POST", "/api/test-press", {token, json}, R"({"key":"F"})"));
+    check(pressed["key"].str() == "F" && runtime.keyActivity()->latestSequence() > before_press,
+          "press to test records a keypress");
 
     // The real socket path applies the same checks, including the event stream.
     const std::string sock_evil = rawSocket(port, "GET /api/events HTTP/1.1\r\nHost: evil.example\r\nX-Sinodragon-Token: secret-token-for-tests\r\n\r\n");

@@ -176,7 +176,10 @@ What it does:
   from the effect's own description, a reset to its default, and an **ⓘ**
   that explains what it does visually, with its range, its default and a
   small "lower vs higher" preview. Randomize varies a layer within sensible
-  ranges.
+  ranges. Every reacting effect has the same *Reacting to typing* panel
+  (style, colour, size, speed, decay, brightness, hold), with a **Press to
+  test** button that fires a pretend keypress so you can see a reaction
+  without typing.
 - **Effects.** All 27 effects with live previews and descriptions; add one
   to a profile in one click.
 - **Zones.** Paint named zones by clicking or dragging across keys.

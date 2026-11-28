@@ -68,6 +68,10 @@ export function validateValue(p, value, ctx, at) {
     case 'enum': {
       const opts = (p.options || []).map((o) => (typeof o === 'string' ? o : o.value));
       if (opts.length && !opts.includes(value) && !p.open) out.push({ path: at, message: `"${value}" is not one of ${opts.join(', ')}.` });
+      // An open colour choice also takes #RRGGBB (reactive_color).
+      if (p.open && p.key.includes('color') && !opts.includes(value) && !HEX.test(String(value))) {
+        out.push({ path: at, message: `"${value}" is not ${opts.join(', ')} or a colour like #FF8800.` });
+      }
       break;
     }
     case 'keys': {

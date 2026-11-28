@@ -74,5 +74,6 @@ export function mockBackend() {
       return { ok: true, issues: [], profiles: { [m[1]]: { layers: [{ type: 'static_color', params: { color: '#ff00ff' }, zones: [], keys: [], blend: 'normal', opacity: 1, enabled: true }] } } };
     },
     async saveUi() {},
+    async testPress() { return { key: 'F' }; },
   };
 }

@@ -604,6 +604,29 @@ WebServer::Response WebServer::api(const Request& request, Runtime& runtime) {
         return jsonResponse(result, ok ? 200 : 422);
     }
     if (p == "/api/preview") return preview(body, runtime);
+    if (p == "/api/test-press") {
+        // A synthetic keypress, so a reaction can be previewed without typing.
+        // It goes through the same bus as real presses, so the keyboard and
+        // every off-screen preview react to it.
+        const KeyboardModel& model = runtime.model();
+        std::optional<std::size_t> index;
+        if (body["key"].isString()) index = model.indexForKey(body["key"].asString());
+        if (!index) {
+            std::vector<std::size_t> real;
+            const auto& labels = model.keyLabels();
+            for (std::size_t i = 0; i < labels.size(); ++i) {
+                if (labels[i] != "NAN") real.push_back(i);
+            }
+            if (real.empty()) return error(422, "This board has no keys.");
+            static std::mt19937 rng{std::random_device{}()};
+            index = real[std::uniform_int_distribution<std::size_t>(0, real.size() - 1)(rng)];
+        }
+        runtime.keyActivity()->recordKeyPress(*index);
+        runtime.keyActivity()->recordKeyRelease(*index);
+        Value v;
+        v["key"] = Value(model.keyLabels()[*index]);
+        return jsonResponse(v);
+    }
     if (p == "/api/ui-state") {
         writeUiState(body);
         return jsonResponse(Value(json::Object{}));
