@@ -31,9 +31,14 @@ void KeyActivityWatcher::stop() {
 
 void KeyActivityWatcher::runLoop() {
     const auto on_event = [this](const input_event& ev) {
-        if (ev.type == EV_KEY && ev.value == 1) {  // press, not release or repeat
-            if (auto idx = model_.indexForKeycode(ev.code)) {
+        if (ev.type != EV_KEY || ev.value == 2) {  // 2 is autorepeat: not a new press
+            return;
+        }
+        if (auto idx = model_.indexForKeycode(ev.code)) {
+            if (ev.value == 1) {
                 provider_->recordKeyPress(*idx, 1.0);
+            } else {
+                provider_->recordKeyRelease(*idx);
             }
         }
     };

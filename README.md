@@ -219,6 +219,7 @@ One TOML file. See `configs/config.toml` for a full working example.
 | `keycodes` | — | CSV of evdev names; without it reactive effects and games are inert |
 | `transport` | `"hidapi"` | `hidapi`, `preview` or `logging` |
 | `frame_interval_ms` | `33` | Animation tick |
+| `reactive_frame_interval_ms` | `33` | Faster tick for a few seconds after a keypress on a reactive profile; `0` disables |
 | `brightness` | `100` | Master brightness, 0–100 |
 | `config_watch_mode` | `false` | Watch the config file from startup |
 | `preview_transpose` | auto | Override the preview's grid orientation |
@@ -335,10 +336,45 @@ the `[device]` section needs a new handle, so that one restarts the runtime.
 | `status_light` | An externally driven state — see below |
 | `chroma` | Frames from a Chroma-enabled game. `fill`, `map` — see [Chroma games](#chroma-games) |
 
-`liquid_plasma`, `smoke`, `reaction_diffusion` and `space_colonization` accept
-`reactive = true` and a family of `reactive_*` parameters that warp the field
-around recent keystrokes. `configs/config_preset_info.md` has the per-parameter
-detail.
+### Reacting to typing
+
+Effects light up under your fingers. Every press lands, exactly once, in
+physical key space, and the light is screen-blended so it shows on dark
+palettes and bright ones alike. These keys work the same on every effect that
+reacts:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `reactive` | per effect | `false` turns all reaction off. Any `reactive_*` key implies `true` |
+| `reactive_style` | per effect | `glow`, `ripple` (expanding ring), `splash` (glow + ring), `sparkle`, or `none` (keep only the effect's own reaction) |
+| `reactive_color` | `auto` | `auto` (the effect's accent: its brightest colour), `rainbow` (a new hue each press), or `"#RRGGBB"` |
+| `reactive_size` | ~1.3 | Reach in keys: glow radius, sparkle area, ring width |
+| `reactive_speed` | ~10 | Ring speed, keys per second |
+| `reactive_decay` | ~0.5 | Seconds for the light to fade to about a third |
+| `reactive_intensity` | `1.0` | Brightness, `0` (off) to `2` |
+| `reactive_hold` | `true` | A held key stays lit (WASD, modifiers) |
+
+What each effect does out of the box:
+
+| Effect | Reaction |
+| --- | --- |
+| `liquid_plasma` | Splash in its brightest colour; `reactive_displacement`, `reactive_phase_shift`, `reactive_turbulence` and friends also warp the liquid |
+| `smoke` | Glow in `color_high`; `reactive_displacement` pushes the smoke |
+| `rainbow_wave` | White ripple |
+| `star_matrix` | A burst of sparkles around the key |
+| `doom_fire` | The key catches fire and feeds flames that climb the board; a held key keeps burning |
+| `matrix_rain` | A streak drops from the key |
+| `reaction_diffusion` | Seeds the pattern at the key, with a soft glow |
+| `space_colonization` | Grows vines toward the keys you press (`reactive = true` to enable) |
+| `reactive_ripple` | Rings, as before, now round and the right way up |
+| `static_color`, `key_map` | Off by default; `reactive = true` for a glow |
+
+While you type on a reactive profile the frame rate rises to
+`reactive_frame_interval_ms` (`[device]`, default `33`, `0` to disable) for a
+few seconds, so a slow ambient `frame_interval_ms` such as `100` does not make
+reactions choppy. A keypress also wakes the renderer immediately.
+
+`configs/config_preset_info.md` has the per-parameter detail for each effect.
 
 ---
 

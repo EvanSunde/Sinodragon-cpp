@@ -24,6 +24,7 @@ double uniform(double low, double high) {
 }  // namespace
 
 void MatrixRainPreset::configure(const ParameterMap& params) {
+    fx_.configure(params);
     auto number = [&](const char* key, double& target, double minimum) {
         if (auto it = params.find(key); it != params.end()) {
             try {
@@ -86,6 +87,8 @@ void MatrixRainPreset::ensureLanes(const KeyboardModel& model) {
 
 void MatrixRainPreset::render(const KeyboardModel& model, double time_seconds,
                               KeyColorFrame& frame) {
+    const auto presses = fx_.update(model);
+
     if (frame.size() != model.keyCount()) {
         frame.resize(model.keyCount());
     }
@@ -94,6 +97,24 @@ void MatrixRainPreset::render(const KeyboardModel& model, double time_seconds,
     ensureLanes(model);
     if (lanes_.empty()) {
         return;
+    }
+
+    // Typing makes it rain: each press drops a fresh streak from that key,
+    // down its own lane, replacing whatever was falling there.
+    for (const auto& press : presses) {
+        double kx = 0.0, ky = 0.0;
+        if (!fx_.position(press.key_index, kx, ky)) {
+            continue;
+        }
+        const auto lane = static_cast<std::size_t>(horizontal_ ? ky : kx);
+        if (lane >= lanes_.size()) {
+            continue;
+        }
+        Drop& drop = lanes_[lane];
+        drop.active = true;
+        drop.position = horizontal_ ? kx : ky;
+        drop.speed = speed_ * 1.25;
+        drop.length = std::max(1.0, tail_ * 1.2);
     }
 
     const double dt = (last_time_ < 0.0) ? 0.0 : std::clamp(time_seconds - last_time_, 0.0, 0.1);
@@ -147,6 +168,12 @@ void MatrixRainPreset::render(const KeyboardModel& model, double time_seconds,
             frame.setColor(*index, color);
         }
     }
+
+    fx_.apply(frame, color_head_);
+}
+
+void MatrixRainPreset::setKeyActivityProvider(KeyActivityProviderPtr provider) {
+    fx_.attach(std::move(provider));
 }
 
 }  // namespace kb::cfg

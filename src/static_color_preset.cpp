@@ -41,6 +41,7 @@ std::string StaticColorPreset::id() const {
 }
 
 void StaticColorPreset::configure(const ParameterMap& params) {
+    fx_.configure(params);
     if (auto it = params.find("color"); it != params.end()) {
         color_ = parseHexColor(it->second);
     }
@@ -49,8 +50,16 @@ void StaticColorPreset::configure(const ParameterMap& params) {
 void StaticColorPreset::render(const KeyboardModel& model,
                                double /*time_seconds*/,
                                KeyColorFrame& frame) {
+    fx_.update(model);
+
     (void)model;
     frame.fill(color_);
+
+    fx_.apply(frame, RgbColor{255, 255, 255});
+}
+
+void StaticColorPreset::setKeyActivityProvider(KeyActivityProviderPtr provider) {
+    fx_.attach(std::move(provider));
 }
 
 }  // namespace kb::cfg

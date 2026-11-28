@@ -38,6 +38,7 @@ StarMatrixPreset::StarMatrixPreset() = default;
 std::string StarMatrixPreset::id() const { return "star_matrix"; }
 
 void StarMatrixPreset::configure(const ParameterMap& params) {
+    fx_.configure(params);
     if (auto it = params.find("star"); it != params.end()) {
         star_color_ = parseHexColor(it->second);
     }
@@ -64,6 +65,8 @@ std::uint32_t StarMatrixPreset::hash32(std::uint32_t x) {
 void StarMatrixPreset::render(const KeyboardModel& model,
                               double time_seconds,
                               KeyColorFrame& frame) {
+    fx_.update(model);
+
     const auto total = model.keyCount();
     if (frame.size() != total) {
         frame.resize(total);
@@ -92,6 +95,12 @@ void StarMatrixPreset::render(const KeyboardModel& model,
         c.b = mix8(background_.b, star_color_.b, b);
         frame.setColor(idx, c);
     }
+
+    fx_.apply(frame, star_color_);
+}
+
+void StarMatrixPreset::setKeyActivityProvider(KeyActivityProviderPtr provider) {
+    fx_.attach(std::move(provider));
 }
 
 } // namespace kb::cfg

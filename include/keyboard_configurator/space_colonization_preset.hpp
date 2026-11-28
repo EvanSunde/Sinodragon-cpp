@@ -1,6 +1,7 @@
 #pragma once
 
 #include "keyboard_configurator/preset.hpp"
+#include "keyboard_configurator/reactive_fx.hpp"
 #include <random>
 #include <string>
 #include <vector>
@@ -29,12 +30,13 @@ public:
     void render(const KeyboardModel& model, double time_seconds, KeyColorFrame& frame) override;
 
     [[nodiscard]] bool isAnimated() const noexcept override { return true; }
-    void setKeyActivityProvider(KeyActivityProviderPtr provider) override
-    {
-        key_activity_provider_ = provider;
-    }
+
+    [[nodiscard]] bool reactsToKeys() const noexcept override { return fx_.enabled(); }
+    void setKeyActivityProvider(KeyActivityProviderPtr provider) override;
 
 private:
+    std::vector<KeyActivityProvider::Event> pending_presses_;
+    ReactiveFx fx_{ReactiveFx::Defaults{false, ReactiveFx::Style::None, 1.2, 9.0, 0.45, 1.0, false}};
     void reset();
     void cleanupDeadNodes(double now);
     void grow(double now);

@@ -55,6 +55,7 @@ RgbColor parseHexColor(const std::string& value) {
 std::string LiquidPlasmaPreset::id() const { return "liquid_plasma"; }
 
 void LiquidPlasmaPreset::configure(const ParameterMap& params) {
+    fx_.configure(params);
     if (auto it = params.find("speed"); it != params.end()) speed_ = std::stod(it->second);
     if (auto it = params.find("scale"); it != params.end()) scale_ = std::stod(it->second);
     if (auto it = params.find("saturation"); it != params.end()) saturation_ = std::stod(it->second);
@@ -97,9 +98,8 @@ void LiquidPlasmaPreset::configure(const ParameterMap& params) {
         });
         return value == "1" || value == "true" || value == "yes" || value == "on";
     };
-    if (auto it = params.find("reactive"); it != params.end()) {
-        reactive_enabled_ = parseBool(it->second);
-    }
+    // Same rule as the shared reaction: on unless `reactive = false`.
+    reactive_enabled_ = fx_.enabled();
     auto parseClamp = [&](const char* key, double& target, double min_v) {
         if (auto it = params.find(key); it != params.end()) {
             try {
@@ -152,6 +152,8 @@ void LiquidPlasmaPreset::buildCoords(const KeyboardModel& model) {
 void LiquidPlasmaPreset::render(const KeyboardModel& model,
                                 double time_seconds,
                                 KeyColorFrame& frame) {
+    fx_.update(model);
+
     const auto total = model.keyCount();
     if (frame.size() != total) frame.resize(total);
     if (!coords_built_) buildCoords(model);
@@ -219,6 +221,7 @@ void LiquidPlasmaPreset::render(const KeyboardModel& model,
         frame.setColor(i, c);
     }
 
+    fx_.apply(frame, ReactiveFx::brightest(palette_, RgbColor{255, 255, 255}));
 }
 
 bool LiquidPlasmaPreset::computeReactiveFields(std::vector<double>& disp_x,
@@ -354,4 +357,9 @@ bool LiquidPlasmaPreset::computeReactiveFields(std::vector<double>& disp_x,
 
     return true;
 }
+void LiquidPlasmaPreset::setKeyActivityProvider(KeyActivityProviderPtr provider) {
+    provider_ = provider;
+    fx_.attach(std::move(provider));
+}
+
 }  // namespace kb::cfg

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "keyboard_configurator/preset.hpp"
+#include "keyboard_configurator/reactive_fx.hpp"
 
 namespace kb::cfg {
 
@@ -13,7 +14,11 @@ public:
                 KeyColorFrame& frame) override;
     [[nodiscard]] bool isAnimated() const noexcept override { return true; }
 
+    [[nodiscard]] bool reactsToKeys() const noexcept override { return fx_.enabled(); }
+    void setKeyActivityProvider(KeyActivityProviderPtr provider) override;
+
 private:
+    ReactiveFx fx_{ReactiveFx::Defaults{true, ReactiveFx::Style::Ripple, 1.2, 12.0, 0.6, 1.0, true}};
     double speed_{0.5};
     double scale_{0.15};
     double saturation_{1.0};

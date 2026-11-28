@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "keyboard_configurator/preset.hpp"
+#include "keyboard_configurator/reactive_fx.hpp"
 
 namespace kb::cfg {
 
@@ -14,11 +15,12 @@ public:
                 double time_seconds,
                 KeyColorFrame& frame) override;
     [[nodiscard]] bool isAnimated() const noexcept override { return true; }
-    void setKeyActivityProvider(KeyActivityProviderPtr provider) override {
-        key_activity_provider_ = std::move(provider);
-    }
+
+    [[nodiscard]] bool reactsToKeys() const noexcept override { return fx_.enabled(); }
+    void setKeyActivityProvider(KeyActivityProviderPtr provider) override;
 
 private:
+    ReactiveFx fx_{ReactiveFx::Defaults{true, ReactiveFx::Style::Glow, 1.0, 9.0, 0.4, 0.8, false}};
     int width_{96};
     int height_{32};
     double du_{0.16};
@@ -33,6 +35,7 @@ private:
 
     bool inited_{false};
     double last_time_{0.0};
+    double step_budget_{0.0};
     std::vector<double> u_;
     std::vector<double> v_;
 
@@ -49,7 +52,7 @@ private:
     void buildCoords(const KeyboardModel& model);
     void initGrid();
     void step(double dt);
-    void applyKeyActivityInjection();
+    void applyKeyActivityInjection(double frame_scale);
 };
 
 }  // namespace kb::cfg

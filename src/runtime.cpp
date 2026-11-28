@@ -92,12 +92,17 @@ Runtime::Runtime(RuntimeConfig config, std::string config_path, const ConfigLoad
       preset_parameters_(std::move(config.preset_parameters)),
       hypr_(std::move(config.hypr)) {
     frame_interval_ms_.store(std::max(1, static_cast<int>(config.frame_interval.count())));
+    reactive_frame_interval_ms_.store(config.reactive_frame_interval_ms);
     brightness_.store(std::clamp(config.brightness, 0, 100));
     watch_config_on_start_ = config.config_watch_mode;
 
     engine_.setKeyActivityProvider(key_activity_);
     engine_.setSystemState(system_state_);
     engine_.setChromaState(chroma_state_);
+    // A keypress wakes the render thread at once, so a reaction starts within
+    // a millisecond or two of the key going down rather than up to a full
+    // frame interval later.
+    key_activity_->setPressListener([this] { wake(); });
     chroma_state_->setEnabled(chroma_config_.mode != "off");
     engine_.setPresets(std::move(config.presets), std::move(config.preset_masks));
     engine_.setLayerStyles(std::move(config.preset_styles));
@@ -107,6 +112,8 @@ Runtime::Runtime(RuntimeConfig config, std::string config_path, const ConfigLoad
 }
 
 Runtime::~Runtime() {
+    // The watcher thread may outlive us by a moment; it must not call back in.
+    key_activity_->setPressListener(nullptr);
     stop();
 }
 
@@ -201,9 +208,11 @@ void Runtime::renderLoop() {
         last_steady = steady_now;
 
         bool animated = false;
+        bool reactive = false;
         {
             std::lock_guard<std::mutex> guard(engine_mutex_);
             animated = engine_.hasAnimatedEnabled();
+            reactive = engine_.hasReactiveEnabled();
         }
 
         const bool was_dirty = dirty_.exchange(false);
@@ -224,7 +233,15 @@ void Runtime::renderLoop() {
         // nothing is, we park on the condition variable and only re-check
         // periodically, so an idle daemon costs nothing. The timeout means a
         // notify that races with the wait can never strand the loop.
-        const auto wait_for = animated ? std::chrono::milliseconds(std::max(1, frame_interval_ms_.load()))
+        int interval_ms = std::max(1, frame_interval_ms_.load());
+        // While typing on a reactive layer, tick faster so the reaction is
+        // smooth; drop back to the ambient rate once the light has faded.
+        const int boost_ms = reactive_frame_interval_ms_.load();
+        if (reactive && boost_ms > 0 && boost_ms < interval_ms &&
+            key_activity_->secondsSinceLastPress() < 3.0) {
+            interval_ms = boost_ms;
+        }
+        const auto wait_for = animated ? std::chrono::milliseconds(interval_ms)
                                        : std::chrono::milliseconds(200);
         loop_cv_.wait_for(lock, wait_for, [this]() { return stop_.load() || dirty_.load(); });
     }
@@ -521,6 +538,7 @@ std::string Runtime::reload() {
         hypr_ = std::move(fresh.hypr);
         brightness_.store(std::clamp(fresh.brightness, 0, 100));
         frame_interval_ms_.store(std::max(1, static_cast<int>(fresh.frame_interval.count())));
+        reactive_frame_interval_ms_.store(fresh.reactive_frame_interval_ms);
 
         // Preset indices are rebuilt from scratch, so any override or cached
         // composition pointing at the old ones has to go.

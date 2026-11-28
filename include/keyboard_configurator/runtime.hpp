@@ -208,6 +208,7 @@ private:
     std::atomic<bool> stop_{true};
     std::atomic<bool> dirty_{true};
     std::atomic<int> frame_interval_ms_{33};
+    std::atomic<int> reactive_frame_interval_ms_{33};
     // Master brightness, 0-100, applied when the frame is encoded.
     std::atomic<int> brightness_{100};
     std::chrono::steady_clock::time_point start_time_;

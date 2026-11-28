@@ -28,6 +28,7 @@ public:
     [[nodiscard]] std::size_t presetCount() const { return presets_.size(); }
 
     void setKeyActivityProvider(KeyActivityProviderPtr provider);
+    [[nodiscard]] bool hasReactiveEnabled() const;
     void setSystemState(SystemStatePtr state);
     void setChromaState(ChromaStatePtr state);
 

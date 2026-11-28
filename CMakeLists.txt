@@ -48,6 +48,7 @@ add_library(sinodragon_core STATIC
     src/key_activity.cpp
     src/key_activity_watcher.cpp
     src/input_devices.cpp
+    src/reactive_fx.cpp
     src/preset_registry.cpp
     src/static_color_preset.cpp
     src/rainbow_wave_preset.cpp
@@ -142,6 +143,9 @@ enable_testing()
 add_executable(chroma_test tests/chroma_test.cpp)
 target_link_libraries(chroma_test PRIVATE sinodragon_core)
 add_test(NAME chroma COMMAND chroma_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+add_executable(reactive_test tests/reactive_test.cpp)
+target_link_libraries(reactive_test PRIVATE sinodragon_core)
+add_test(NAME reactive COMMAND reactive_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 
 find_package(Threads REQUIRED)
 target_link_libraries(sinodragon_core PUBLIC Threads::Threads)

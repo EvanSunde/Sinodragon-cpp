@@ -96,6 +96,7 @@ double perlin(double x, double y, double z) {
 std::string SmokePreset::id() const { return "smoke"; }
 
 void SmokePreset::configure(const ParameterMap& params) {
+    fx_.configure(params);
     if (auto it = params.find("speed"); it != params.end()) speed_ = std::stod(it->second);
     if (auto it = params.find("scale"); it != params.end()) scale_ = std::stod(it->second);
     if (auto it = params.find("octaves"); it != params.end()) octaves_ = std::max(1, std::stoi(it->second));
@@ -113,9 +114,8 @@ void SmokePreset::configure(const ParameterMap& params) {
         });
         return v == "1" || v == "true" || v == "yes" || v == "on";
     };
-    if (auto it = params.find("reactive"); it != params.end()) {
-        reactive_enabled_ = parseBool(it->second);
-    }
+    // Same rule as the shared reaction: on unless `reactive = false`.
+    reactive_enabled_ = fx_.enabled();
     auto parseClamp = [&](const char* key, double& target, double min_v) {
         if (auto it = params.find(key); it != params.end()) {
             try {
@@ -159,6 +159,8 @@ void SmokePreset::buildCoords(const KeyboardModel& model) {
 void SmokePreset::render(const KeyboardModel& model,
                          double time_seconds,
                          KeyColorFrame& frame) {
+    fx_.update(model);
+
     const auto total = model.keyCount();
     if (frame.size() != total) frame.resize(total);
     if (!coords_built_) buildCoords(model);
@@ -236,6 +238,8 @@ void SmokePreset::render(const KeyboardModel& model,
         c.b = static_cast<std::uint8_t>(std::clamp<int>(std::lround(lerp(color_low_.b, color_high_.b, v)), 0, 255));
         frame.setColor(i, c);
     }
+
+    fx_.apply(frame, color_high_);
 }
 
 void SmokePreset::computeReactiveDisplacement(std::vector<double>& dx, std::vector<double>& dy) {
@@ -316,5 +320,10 @@ void SmokePreset::computeReactiveDisplacement(std::vector<double>& dx, std::vect
         }
     }
 }  
+
+void SmokePreset::setKeyActivityProvider(KeyActivityProviderPtr provider) {
+    provider_ = provider;
+    fx_.attach(std::move(provider));
+}
 
 }// namespace kb::cfg

@@ -48,6 +48,7 @@ std::string RainbowWavePreset::id() const {
 }
 
 void RainbowWavePreset::configure(const ParameterMap& params) {
+    fx_.configure(params);
     if (auto it = params.find("speed"); it != params.end()) {
         speed_ = std::stod(it->second);
     }
@@ -86,6 +87,8 @@ void RainbowWavePreset::configure(const ParameterMap& params) {
 void RainbowWavePreset::render(const KeyboardModel& model,
                                double time_seconds,
                                KeyColorFrame& frame) {
+    fx_.update(model);
+
     const auto total = model.keyCount();
     if (frame.size() != total) {
         frame.resize(total);
@@ -109,6 +112,12 @@ void RainbowWavePreset::render(const KeyboardModel& model,
         }
         frame.setColor(idx, c);
     }
+
+    fx_.apply(frame, RgbColor{255, 255, 255});
+}
+
+void RainbowWavePreset::setKeyActivityProvider(KeyActivityProviderPtr provider) {
+    fx_.attach(std::move(provider));
 }
 
 }  // namespace kb::cfg
