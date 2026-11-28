@@ -4,7 +4,8 @@
 #   cmake -DINPUT_DIR=ui/dist -DOUTPUT=build/generated/sinodragon_ui_assets.hpp -P EmbedAssets.cmake
 
 set(files index.html app.js app.css)
-set(types "text/html; charset=utf-8" "text/javascript; charset=utf-8" "text/css; charset=utf-8")
+# No ';' in these: it is CMake's list separator. The charset is added below.
+set(types text/html text/javascript text/css)
 
 set(body "")
 set(table "")
@@ -32,7 +33,7 @@ foreach(i RANGE ${last})
         continue()
     endif()
     string(APPEND body "static const unsigned char kAsset${count}[] = {\n${bytes}0x00};\n")
-    string(APPEND table "    {\"/${name}\", \"${type}\", kAsset${count}, ${size}},\n")
+    string(APPEND table "    {\"/${name}\", \"${type}; charset=utf-8\", kAsset${count}, ${size}},\n")
     math(EXPR count "${count} + 1")
 endforeach()
 

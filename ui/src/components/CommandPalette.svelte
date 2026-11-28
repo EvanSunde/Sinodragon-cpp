@@ -26,8 +26,8 @@
         { label: `Edit ${p}`, icon: 'edit', group: 'Profiles', run: () => editProfile(p) },
       ]),
       ...app.effects.filter((e) => e.category !== 'game').map((e) => ({ label: `Add ${e.name} layer to ${app.editing}`, icon: 'plus', group: 'Effects', run: () => { addLayer(app.editing, e.id); go('editor'); } })),
-      ...app.games.map((g) => ({ label: `Start ${g}`, icon: 'gamepad', group: 'Games', run: () => backend.command(`game ${g} start`).then(() => toast(`${g} started — press Esc on the keyboard or stop it here`, { kind: 'ok' })) })),
-      { label: 'Stop game', icon: 'stop', group: 'Games', run: () => backend.command('game stop') },
+      ...(app.status.games ?? []).map((g) => ({ label: `Start ${g}`, icon: 'gamepad', group: 'Games', run: () => backend.command(`game ${g} start`).then(() => toast(`${g} started — press Esc on the keyboard or stop it here`, { kind: 'ok' })) })),
+      { label: 'Stop the running game', icon: 'stop', group: 'Games', run: () => app.status.game && backend.command(`game ${app.status.game} stop`) },
       ...['start', 'pause', 'reset', 'skip'].map((a) => ({ label: `Pomodoro ${a}`, icon: 'clock', group: 'Tools', run: () => backend.command(`pomodoro ${a}`).then(() => toast(`Pomodoro ${a}`, { kind: 'ok', short: true })) })),
     ];
     return list;

@@ -1,34 +1,35 @@
 <script>
-  import { onMount } from 'svelte';
   import Icon from '../components/Icon.svelte';
   import Info from '../components/Info.svelte';
   import MiniBoard from '../components/MiniBoard.svelte';
-  import { app, backend, toast } from '../lib/state.svelte.js';
+  import { app, backend, toast, edit } from '../lib/state.svelte.js';
   import { defaultsFor } from '../lib/actions.js';
 
+  // Games the daemon can start are those some profile declares as a layer.
+  const available = $derived(new Set(app.status.games ?? []));
   const games = $derived(app.effects.filter((e) => e.category === 'game'));
+  const running = $derived(app.status.game || '');
   async function game(id, action) {
-    const reply = await backend.command(action === 'stop' ? 'game stop' : `game ${id} start`);
-    app.activeGame = action === 'stop' ? null : id;
-    toast(action === 'stop' ? 'Game stopped — back to your profile' : `${id} started on the keyboard`, { kind: 'ok' });
-    return reply;
+    try {
+      const reply = await backend.command(action === 'stop' ? `game ${id} stop` : `game ${id} start`);
+      toast(action === 'stop' ? 'Game stopped. Back to your profile.' : reply, { kind: 'ok' });
+    } catch (err) {
+      toast(err.message, { kind: 'err' });
+    }
+  }
+  function declare(id) {
+    const name = `${id}_game`;
+    edit((d) => { d.profiles[name] = { layers: [{ type: id, params: defaultsFor(id), zones: [], keys: [], blend: 'normal', opacity: 1, enabled: true }] }; });
+    toast(`Added a ${name} profile. Save to make the game playable.`, { kind: 'ok' });
   }
 
-  // Pomodoro mirrors the daemon's timer; in the mockup it just counts down.
-  const P = $derived(app.pomodoro);
-  onMount(() => {
-    const t = setInterval(() => { if (app.pomodoro.running && app.pomodoro.remaining > 0) app.pomodoro.remaining--; }, 1000);
-    return () => clearInterval(t);
-  });
+  const P = $derived(app.status.pomodoro);
   async function pomo(action) {
-    await backend.command(`pomodoro ${action}`);
-    const p = app.pomodoro;
-    if (action === 'start') p.running = true;
-    if (action === 'pause') p.running = false;
-    if (action === 'reset') { p.running = false; p.remaining = 1500; p.phase = 'work'; p.round = 1; }
-    if (action === 'skip') { p.phase = p.phase === 'work' ? 'short break' : 'work'; p.remaining = p.phase === 'work' ? 1500 : 300; }
+    const reply = await backend.command(`pomodoro ${action}`).catch((e) => e.message);
+    toast(reply, { kind: 'info', short: true });
   }
-  const mmss = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  const mmss = (s) => { s = Math.max(0, Math.round(s)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+  const C = $derived(app.status.chroma ?? {});
 
   let signal = $state('build');
   let metric = $state('custom');
@@ -42,14 +43,16 @@
     <div class="sh"><h2>Games</h2><Info title="Games" text="A running game takes the whole keyboard over and reads your keypresses. Stopping it hands the keyboard back to whatever profile was showing. Every game needs the keycodes file, which you already have." /></div>
     <div class="games">
       {#each games as g}
-        <article class="panel game" class:running={app.activeGame === g.id}>
+        <article class="panel game" class:running={running === g.id}>
           <MiniBoard layers={[{ type: g.id, params: defaultsFor(g.id) }]} />
-          <div class="gm"><b>{g.name}</b>{#if app.activeGame === g.id}<span class="chip ok">running</span>{/if}</div>
+          <div class="gm"><b>{g.name}</b>{#if running === g.id}<span class="chip ok">running</span>{/if}</div>
           <p class="faint small">{g.description}</p>
-          {#if app.activeGame === g.id}
+          {#if running === g.id}
             <button class="btn sm danger" onclick={() => game(g.id, 'stop')}><Icon name="stop" size={13} /> Stop</button>
+          {:else if available.has(g.id)}
+            <button class="btn sm primary" onclick={() => game(g.id, 'start')} disabled={!!running}><Icon name="play" size={13} /> Play on keyboard</button>
           {:else}
-            <button class="btn sm primary" onclick={() => game(g.id, 'start')}><Icon name="play" size={13} /> Play on keyboard</button>
+            <button class="btn sm" onclick={() => declare(g.id)} title="Games become playable once a profile has them as a layer"><Icon name="plus" size={13} /> Add to config</button>
           {/if}
         </article>
       {/each}
@@ -59,9 +62,10 @@
   <div class="tools">
     <section class="panel pad">
       <div class="sh"><h2>Pomodoro</h2><Info title="Pomodoro" text="Shows in any profile with a pomodoro layer: a run of keys burns down as the phase runs out, red for work, blue for a short break, green for the long one." /></div>
+      {#if P}
       <div class="pomo">
-        <div class="ring" style="--p:{(P.remaining / (P.phase === 'work' ? 1500 : 300)) * 100}%;--c:{P.phase === 'work' ? '#ff3020' : '#2080ff'}"><span class="mono">{mmss(P.remaining)}</span></div>
-        <div><div class="big">{P.phase}</div><div class="faint small">Round {P.round} of 4 · {P.running ? 'running' : 'paused'}</div></div>
+        <div class="ring" style="--p:{(P.remaining / Math.max(1, P.length)) * 100}%;--c:{P.phase === 'work' ? '#ff3020' : P.phase === 'short break' ? '#2080ff' : '#20ff60'}"><span class="mono">{mmss(P.remaining)}</span></div>
+        <div><div class="big">{P.phase}</div><div class="faint small">Round {P.round} of {P.rounds} · {P.running ? 'running' : 'paused'}</div></div>
       </div>
       <div class="row">
         {#if P.running}<button class="btn" onclick={() => pomo('pause')}><Icon name="pause" /> Pause</button>
@@ -69,6 +73,10 @@
         <button class="btn" onclick={() => pomo('skip')}><Icon name="skip" /> Skip</button>
         <button class="btn ghost" onclick={() => pomo('reset')}><Icon name="reset" /> Reset</button>
       </div>
+      <p class="faint small" style="margin:0">Shows on the keyboard in profiles with a pomodoro layer.</p>
+      {:else}
+      <p class="warnbox small">No profile has a pomodoro layer yet. Add one in Layers (try the focus profile) to get a timer on the keyboard.</p>
+      {/if}
     </section>
 
     <section class="panel pad">
@@ -91,13 +99,14 @@
 
     <section class="panel pad">
       <div class="sh"><h2>Chroma games</h2><Info title="Chroma" text="Games with Razer Chroma support (through Proton or Wine) can light the keyboard directly. Auto takes the keyboard over while a game sends lighting; layer only shows it where a profile has a chroma layer; off ignores it." /></div>
-      <div class="row"><span class="dot" style="background:{app.chroma.listening ? 'var(--ok)' : 'var(--text-3)'}"></span>
-        {app.chroma.listening ? `Listening on 127.0.0.1:${app.chroma.port}` : 'Not listening'}</div>
+      <div class="row"><span class="dot" style="background:{C.listening ? 'var(--ok)' : 'var(--text-3)'}"></span>
+        {C.listening ? `Listening on 127.0.0.1:${C.port}` : C.error ? `Not listening: ${C.error}` : 'Not listening (disabled in [chroma])'}</div>
       <div class="seg" role="radiogroup" aria-label="Chroma mode">
-        {#each ['auto', 'layer', 'off'] as m}<button role="radio" aria-checked={app.chroma.mode === m} class:on={app.chroma.mode === m} onclick={() => { app.chroma.mode = m; backend.command(`chroma ${m}`); }}>{m}</button>{/each}
+        {#each ['auto', 'layer', 'off'] as m}<button role="radio" aria-checked={C.mode === m} class:on={C.mode === m} onclick={() => backend.command(`chroma ${m}`).then((r) => toast(r.split('\n')[0], { kind: 'info', short: true }))}>{m}</button>{/each}
       </div>
-      {#each app.chroma.apps ?? [] as a}<div class="row small"><Icon name="gamepad" size={14} /> <b>{a.title}</b> <span class="faint">sending lighting</span></div>
-      {:else}<div class="faint small">No Chroma app connected.</div>{/each}
+      {#if C.app && C.last_frame_ago !== undefined && C.last_frame_ago < 15}
+        <div class="row small"><Icon name="gamepad" size={14} /> <b>{C.app}</b> <span class="faint">{C.showing ? 'is lighting the keyboard' : 'is sending lighting'}</span></div>
+      {:else}<div class="faint small">No Chroma app is sending lighting right now.</div>{/if}
     </section>
   </div>
 </div>

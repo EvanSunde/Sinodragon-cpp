@@ -1,6 +1,6 @@
 // Profile and layer operations shared by the gallery, editor, effect library
 // and command palette.
-import { app, edit, toast, editProfile, backend } from './state.svelte.js';
+import { app, edit, toast, editProfile, backend, canon } from './state.svelte.js';
 
 export function defaultsFor(effectId) {
   const eff = app.effects.find((e) => e.id === effectId);
@@ -79,10 +79,24 @@ export function setDefault(name) {
   toast(`${name} is now the default profile`, { kind: 'ok' });
 }
 
+// Show a profile on the keyboard now. A saved profile is switched to like
+// `sinoctl profile`; one with unsaved changes (or never saved) is shown as a
+// live edit, since the daemon does not have it yet.
 export async function activate(name) {
-  await backend.command(`profile ${name}`);
-  app.status = { ...app.status, profile: name };
-  toast(`Showing ${name} on the keyboard`, { kind: 'ok', short: true });
+  const draft = app.draft.profiles[name];
+  const saved = JSON.parse(app.savedSnap).profiles?.[name];
+  try {
+    if (!saved || canon(saved) !== canon(draft)) {
+      await backend.live(name, JSON.parse(JSON.stringify(draft.layers)), JSON.parse(JSON.stringify(app.draft.zones)));
+      toast(`Showing your unsaved ${name} on the keyboard`, { kind: 'ok', short: true });
+      return;
+    }
+    if (app.status.live_profile) await backend.liveClear();
+    const reply = await backend.command(`profile ${name}`);
+    toast(reply.startsWith('Activated') ? `Showing ${name} on the keyboard until the next window switch` : reply, { kind: 'ok' });
+  } catch (err) {
+    toast(err.message, { kind: 'err' });
+  }
 }
 
 // Vary the selected layer's numbers and colours within sensible ranges.

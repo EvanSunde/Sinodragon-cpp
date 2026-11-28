@@ -1,112 +1,115 @@
-// Mock backend for the clickable mockup: fake data, no daemon.
-import data from './mock-config.json';
-import { EFFECTS } from './mock-effects.js';
+// The daemon's API. Pages are served by the daemon itself, so requests are
+// same-origin and carry the session cookie set when `sinoctl ui` opened us.
+// `npm run dev -- --mode mock` (or ?mock in the dev server) uses fake data.
+import { mockBackend } from './mock-backend.js';
 
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const CLIENT = Math.random().toString(36).slice(2, 12);
 
-function toDraft(d) {
-  const shortcuts = {};
-  for (const [name, sc] of Object.entries(d.shortcuts)) {
-    const { color, ...combos } = sc;
-    shortcuts[name] = { color: color || '', combos };
+function decode(b64) {
+  const bin = atob(b64);
+  const out = new Array(bin.length / 3);
+  for (let i = 0, k = 0; k < out.length; i += 3, k++) out[k] = [bin.charCodeAt(i), bin.charCodeAt(i + 1), bin.charCodeAt(i + 2)];
+  return out;
+}
+
+class ApiError extends Error {
+  constructor(message, status, body) { super(message); this.status = status; this.body = body; }
+}
+
+async function request(path, body) {
+  let res;
+  try {
+    res = await fetch(path, body === undefined ? { credentials: 'same-origin' } : {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+  } catch (err) {
+    throw new ApiError('Cannot reach the daemon. Is it running?', 0, null);
   }
-  const profiles = {};
-  for (const [name, p] of Object.entries(d.profiles)) {
-    profiles[name] = { layers: p.layers.map((l) => ({ ...l, enabled: true })), source: name.endsWith('_game') ? 'config' : 'config' };
+  let data = null;
+  try { data = await res.json(); } catch {}
+  if (!res.ok) throw new ApiError(data?.error || data?.issues?.[0]?.message || `HTTP ${res.status}`, res.status, data);
+  return data;
+}
+
+function realBackend() {
+  const previews = new Map(); // id -> { layers, zones, fps, cb, sent }
+  let live = null; // last live edit, re-sent after a daemon restart
+  let handlers = {};
+  let liveCb = null;
+  let source = null;
+
+  function sendPreview(id) {
+    const p = previews.get(id);
+    if (!p) return;
+    request('/api/preview', { client: CLIENT, id, layers: p.layers, zones: p.zones, fps: p.fps })
+      .catch((err) => p.onError?.(err));
   }
+
+  function connect() {
+    source?.close();
+    source = new EventSource(`/api/events?client=${CLIENT}`);
+    source.addEventListener('open', () => {
+      handlers.open?.();
+      // A fresh stream has no previews on the daemon side yet.
+      for (const id of previews.keys()) sendPreview(id);
+    });
+    source.addEventListener('error', () => handlers.error?.());
+    source.addEventListener('frame', (e) => liveCb?.(decode(JSON.parse(e.data).rgb)));
+    source.addEventListener('preview', (e) => {
+      const { id, rgb } = JSON.parse(e.data);
+      previews.get(id)?.cb(decode(rgb));
+    });
+    source.addEventListener('status', (e) => handlers.status?.(JSON.parse(e.data)));
+    source.addEventListener('recent', (e) => handlers.recent?.(JSON.parse(e.data)));
+    source.addEventListener('restarting', () => handlers.restarting?.());
+    source.addEventListener('reset', () => {
+      for (const id of previews.keys()) sendPreview(id);
+      if (live) request('/api/live', live).catch(() => {});
+      handlers.reset?.();
+    });
+  }
+
   return {
-    profiles,
-    zones: d.zones,
-    mappings: d.mappings,
-    title_rules: [
-      { contains: 'YouTube', class: 'zen', profile: 'liquid_d', shortcut: '' },
-      { contains: 'Pull Request', class: '', profile: 'coding', shortcut: 'zen' },
-    ],
-    shortcuts,
-    default_profile: d.default_profile,
-    default_shortcut: 'default',
+    mock: false,
+    async load() {
+      // Drop the one-time token from the address bar and history.
+      if (location.search.includes('token=')) history.replaceState(null, '', location.pathname);
+      const data = await request('/api/bootstrap');
+      connect();
+      return data;
+    },
+    on(h) { handlers = { ...handlers, ...h }; },
+    onLive(cb) { liveCb = cb; },
+    preview(id, layers, zones, fps, cb) {
+      const prev = previews.get(id);
+      const key = JSON.stringify([layers, zones, fps]);
+      previews.set(id, { layers, zones, fps, cb, key });
+      if (!prev || prev.key !== key) sendPreview(id);
+    },
+    dropPreview(id) {
+      if (!previews.delete(id)) return;
+      request('/api/preview', { client: CLIENT, id, remove: true }).catch(() => {});
+    },
+    async live(profile, layers, zones) {
+      live = { client: CLIENT, profile, layers, zones };
+      return request('/api/live', live);
+    },
+    async liveClear() {
+      live = null;
+      return request('/api/live', { client: CLIENT, clear: true });
+    },
+    async command(cmd) { return (await request('/api/command', { command: cmd })).reply; },
+    async brightness(v) { return request('/api/brightness', { value: v }); },
+    async validate(config) { return request('/api/validate', { config }); },
+    async save(config) { return request('/api/save', { config }); },
+    async exportProfile(name, profile) { return (await request('/api/export', { name, profile })).toml; },
+    async importToml(text) {
+      try { return await request('/api/import', { toml: text }); } catch (err) { if (err.body?.issues) return err.body; throw err; }
+    },
+    async saveUi(state) { return request('/api/ui-state', state); },
   };
 }
 
-const now = () => Date.now() / 1000;
-const recent = [
-  { class: 'zen', title: 'Sinodragon configurator — Zen Browser', last: now() - 2, count: 412 },
-  { class: 'kitty', title: 'nvim src/runtime.cpp', last: now() - 40, count: 388 },
-  { class: 'Code', title: 'runtime.cpp — keyboard_configurator', last: now() - 300, count: 120 },
-  { class: 'org.kde.dolphin', title: 'Downloads — Dolphin', last: now() - 900, count: 64 },
-  { class: 'steam', title: 'Steam', last: now() - 3600, count: 12 },
-  { class: 'org.kde.okular', title: 'datasheet.pdf — Okular', last: now() - 7200, count: 30 },
-  { class: 'discord', title: '#general — Discord', last: now() - 9000, count: 55 },
-  { class: 'org.kde.kate', title: 'config.toml — Kate', last: now() - 20000, count: 9 },
-];
-
-let statusCb = () => {};
-let recentCb = () => {};
-let focusI = 0;
-setInterval(() => {
-  focusI = (focusI + 1) % 4;
-  const w = recent[focusI];
-  w.last = now();
-  recentCb([...recent].sort((a, b) => b.last - a.last).map((r) => ({ ...r })));
-  statusCb({ window: { class: w.class, title: w.title } });
-}, 9000);
-
-export const backend = {
-  mock: true,
-  async load() {
-    await wait(250);
-    if (location.hash.includes('offline')) throw new Error('connect ECONNREFUSED 127.0.0.1');
-    return {
-      effects: EFFECTS,
-      layout: data.layout,
-      keycodes: data.keycodes,
-      transpose: null,
-      config: toDraft(data),
-      status: {
-        version: '0.9.0',
-        device: { name: 'Redragon', connected: true, vid: '0x258a', pid: '0x0049', transport: 'hidapi' },
-        compositor: { name: 'niri', connected: true, socket: '$XDG_RUNTIME_DIR/niri.wayland-1.sock' },
-        input: { devices: ['Redragon Keyboard', 'Redragon Keyboard Consumer Control'], watching: true },
-        profile: 'liquid_n',
-        window: { class: 'zen', title: 'Sinodragon configurator — Zen Browser' },
-        brightness: 80,
-        fps: 10,
-        config_path: '~/.config/sinodragon/config.toml',
-        profiles_dir: '~/.config/sinodragon/profiles.d',
-        watching_config: true,
-      },
-      recent: recent.map((r) => ({ ...r })),
-      games: ['snake', 'tetris', 'pong', 'life', 'connect4', 'breakout', 'flappy', 'simon', 'reaction'],
-      chroma: { listening: true, port: 54235, mode: 'auto', apps: [{ title: 'Cyberpunk 2077', last_frame: now() - 3 }] },
-      ui: { favorites: ['liquid_n', 'deepfocus', 'storm', 'smoke_cyber'], tags: {} },
-    };
-  },
-  async apply() { await wait(30); },
-  async save() { await wait(400); return { message: 'Saved 2 profiles to profiles.d' }; },
-  async brightness() {},
-  async saveUi() {},
-  async command(cmd) { await wait(80); return `ok: ${cmd}`; },
-  async exportProfile(name, prof) {
-    const lines = [];
-    for (const l of prof.layers) {
-      lines.push(`[[profiles.${name}.layers]]`, `  type = "${l.type}"`);
-      if (l.zones?.length) lines.push(`  zones = [${l.zones.map((z) => `"${z}"`).join(', ')}]`);
-      if (l.keys?.length) lines.push(`  keys = [${l.keys.map((z) => `"${z}"`).join(', ')}]`);
-      if (l.blend && l.blend !== 'normal') lines.push(`  blend = "${l.blend}"`);
-      if ((l.opacity ?? 1) !== 1) lines.push(`  opacity = ${l.opacity}`);
-      for (const [k, v] of Object.entries(l.params)) {
-        lines.push(`  ${k} = ${Array.isArray(v) ? `[${v.map((x) => JSON.stringify(x)).join(', ')}]` : JSON.stringify(v)}`);
-      }
-      lines.push('');
-    }
-    return lines.join('\n');
-  },
-  async importToml(text) {
-    await wait(120);
-    const m = /\[\[profiles\.([A-Za-z0-9_-]+)\.layers\]\]/.exec(text);
-    if (!m) throw new Error('line 1: expected a [[profiles.<name>.layers]] table');
-    return { name: m[1], profile: { layers: [{ type: 'static_color', params: { color: '#ff00ff' }, zones: [], keys: [], blend: 'normal', opacity: 1, enabled: true }] } };
-  },
-  onStatus(cb) { statusCb = cb; },
-  onRecent(cb) { recentCb = cb; },
-};
+const useMock = import.meta.env.MODE === 'mock' || (import.meta.env.DEV && location.search.includes('mock'));
+export const backend = useMock ? mockBackend() : realBackend();

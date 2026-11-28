@@ -16,7 +16,7 @@
   import Settings from './views/Settings.svelte';
   import {
     app, boot, go, undo, redo, canUndo, canRedo, save, discard, dirty, unapplied, hasErrors,
-    setLiveMode, applyNow, revert, setBrightness, setTheme, backend,
+    setLiveMode, applyNow, revert, setBrightness, setTheme, backend, allIssues, resumeAuto,
   } from './lib/state.svelte.js';
 
   const NAV = [
@@ -37,6 +37,7 @@
     let theme = 'dark';
     try { theme = localStorage.getItem('sino.theme') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'); } catch {}
     setTheme(theme);
+    try { if (localStorage.getItem('sino.live') === '0') app.liveMode = false; } catch {}
     boot().then(() => {
       try { if (!localStorage.getItem('sino.toured')) app.tour = true; } catch {}
     });
@@ -59,8 +60,9 @@
     if (e.key === 'l') setLiveMode(!app.liveMode);
   }
 
-  const problemCount = $derived(app.errors.filter((e) => e.level !== 'warn').length);
-  const warnCount = $derived(app.errors.filter((e) => e.level === 'warn').length);
+  const issues = $derived(allIssues());
+  const problemCount = $derived(issues.filter((e) => e.level !== 'warn').length);
+  const warnCount = $derived(issues.filter((e) => e.level === 'warn').length);
   const isDirty = $derived(app.ready && dirty());
   const isUnapplied = $derived(app.ready && !app.liveMode && unapplied());
   const s = $derived(app.status);
@@ -107,16 +109,16 @@
           <button class="chip check" class:ok={!problemCount} class:err={problemCount > 0} data-tour="check"
             onclick={() => (showProblems = !showProblems)} aria-expanded={showProblems}>
             <Icon name={problemCount ? 'alert' : 'check'} size={12} />
-            {problemCount ? `${problemCount} problem${problemCount > 1 ? 's' : ''}` : 'Config valid'}
+            {problemCount ? `${problemCount} problem${problemCount > 1 ? 's' : ''}` : app.serverChecking ? 'Checking…' : 'Config valid'}
             {#if warnCount}<span class="faint">· {warnCount} note{warnCount > 1 ? 's' : ''}</span>{/if}
           </button>
           {#if showProblems}
             <div class="problems panel" role="dialog" aria-label="Live check results">
               <div class="ph"><b>Live check</b><span class="faint">Checked on every edit. Nothing invalid can be saved.</span></div>
-              {#each [...app.errors].sort((a, b) => (a.level === 'warn') - (b.level === 'warn')) as e}
+              {#each [...issues].sort((a, b) => (a.level === 'warn') - (b.level === 'warn')) as e}
                 <div class="prob" class:warn={e.level === 'warn'}>
                   <Icon name="alert" size={13} />
-                  <div><div class="mono faint">{e.path}</div>{e.message}</div>
+                  <div><div class="mono faint">{e.path}{e.line ? ` · line ${e.line}` : ''}</div>{e.message}</div>
                 </div>
               {:else}
                 <div class="faint" style="padding:10px">No problems. Everything on screen would load.</div>
@@ -166,6 +168,19 @@
         </button>
       </header>
 
+      {#if app.connection !== 'ok'}
+        <div class="banner" role="status">
+          <Icon name="alert" size={15} />
+          {app.connection === 'restarting' ? 'The daemon is restarting to reopen the keyboard. Your unsaved edits are safe here.' : 'Lost the connection to the daemon. Reconnecting… your unsaved edits are safe here.'}
+        </div>
+      {/if}
+      {#if s.live_profile && app.view !== 'editor'}
+        <div class="banner live" role="status">
+          <span class="dot" style="background:var(--ok)"></span>
+          The keyboard is showing your edit of <b>{s.live_profile}</b>, whatever window is focused.
+          <button class="btn sm" onclick={resumeAuto}>Resume automatic switching</button>
+        </div>
+      {/if}
       <main class="content" id="content">
         {#if app.view === 'home'}<Home />
         {:else if app.view === 'profiles'}<Profiles />
@@ -185,10 +200,11 @@
           <Icon name="monitor" size={14} /> {s.compositor?.name ?? 'no compositor'}</span>
         <span class="st" title={s.input?.devices?.join('\n')}><span class="dot" style="background:{s.input?.devices?.length ? 'var(--ok)' : 'var(--warn)'}"></span>
           {s.input?.devices?.length ?? 0} input devices</span>
-        <span class="st"><span class="dot" style="background:{app.chroma?.listening ? 'var(--ok)' : 'var(--text-3)'}"></span>Chroma {app.chroma?.listening ? `:${app.chroma.port}` : 'off'}</span>
+        <span class="st"><span class="dot" style="background:{s.chroma?.listening ? 'var(--ok)' : 'var(--text-3)'}"></span>Chroma {s.chroma?.listening ? `:${s.chroma.port}` : 'off'}</span>
         <span class="grow"></span>
-        <span class="st focus"><Icon name="app" size={14} /> <span class="mono">{s.window?.class}</span>
-          <Icon name="chevron" size={12} /> <b>{s.profile}</b></span>
+        <span class="st focus"><Icon name="app" size={14} /> <span class="mono">{s.window?.class || 'no window'}</span>
+          <Icon name="chevron" size={12} /> <b>{s.game || s.live_profile || s.profile}</b>
+          {#if s.live_profile}<span class="faint">(your edit)</span>{/if}</span>
         {#if backend.mock}<span class="chip warn">Mockup · fake data</span>{/if}
       </footer>
     </div>
@@ -225,7 +241,7 @@
   .side-foot { margin-top: auto; display: grid; gap: 2px; }
   .side-foot .btn { justify-content: flex-start; width: 100%; }
   .side-foot kbd { margin-left: auto; }
-  .main { display: grid; grid-template-rows: auto 1fr auto; min-width: 0; min-height: 0; }
+  .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .top {
     display: flex; align-items: center; gap: 8px; padding: 10px 18px; border-bottom: 1px solid var(--line);
     background: color-mix(in srgb, var(--bg) 85%, transparent); backdrop-filter: blur(10px); flex-wrap: wrap; position: relative; z-index: 30;
@@ -251,7 +267,9 @@
   .saved { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
   .bright { display: flex; align-items: center; gap: 8px; width: 170px; color: var(--text-2); }
   .bval { width: 34px; text-align: right; font-size: 12px; }
-  .content { overflow: auto; min-height: 0; padding: 20px 24px 40px; }
+  .banner { display: flex; align-items: center; gap: 8px; padding: 7px 18px; background: var(--warn-soft); color: var(--warn); font-size: 13px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .banner.live { background: var(--ok-soft); color: var(--text); }
+  .content { flex: 1; overflow: auto; min-height: 0; padding: 20px 24px 40px; }
   .status {
     display: flex; gap: 16px; align-items: center; padding: 6px 18px; border-top: 1px solid var(--line);
     background: var(--bg-2); font-size: 12px; color: var(--text-2); flex-wrap: wrap;

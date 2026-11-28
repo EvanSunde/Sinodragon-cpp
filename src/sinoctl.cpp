@@ -12,8 +12,13 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include <fcntl.h>
+#include <sys/wait.h>
+
 #include <cerrno>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -27,6 +32,11 @@ std::string usage() {
            "\n"
            "Commands are passed straight to the daemon. Try `sinoctl help`\n"
            "for the list it supports.\n"
+           "\n"
+           "  sinoctl ui [--print]  open the configurator (a Chromium-family browser\n"
+           "                        in app mode when one is installed, otherwise your\n"
+           "                        default browser); --print only prints its address.\n"
+           "                        $SINODRAGON_BROWSER overrides the browser.\n"
            "\n"
            "Options:\n"
            "  -s, --socket <path>   Control socket (default: $XDG_RUNTIME_DIR/sinodragon.sock)\n"
@@ -71,6 +81,96 @@ bool writeAll(int fd, const std::string& data) {
     return true;
 }
 
+// A Chromium-family browser gives the configurator a window of its own with
+// --app; anything else gets the address through xdg-open.
+std::string findAppBrowser() {
+    namespace fs = std::filesystem;
+    const char* path_env = std::getenv("PATH");
+    if (path_env == nullptr) {
+        return {};
+    }
+    static const char* kCandidates[] = {
+        "chromium", "chromium-browser", "google-chrome-stable", "google-chrome",
+        "brave", "brave-browser", "microsoft-edge-stable", "microsoft-edge", "vivaldi-stable", "vivaldi",
+    };
+    for (const char* name : kCandidates) {
+        std::string dirs = path_env;
+        std::size_t start = 0;
+        while (start <= dirs.size()) {
+            const std::size_t end = dirs.find(':', start);
+            const std::string dir = dirs.substr(start, end == std::string::npos ? std::string::npos : end - start);
+            if (!dir.empty()) {
+                const fs::path candidate = fs::path(dir) / name;
+                if (::access(candidate.c_str(), X_OK) == 0) {
+                    return candidate.string();
+                }
+            }
+            if (end == std::string::npos) {
+                break;
+            }
+            start = end + 1;
+        }
+    }
+    return {};
+}
+
+// Starts the browser detached from this terminal: sinoctl returns at once and
+// closing the terminal does not close the window.
+bool launchDetached(const std::vector<std::string>& argv) {
+    const pid_t pid = ::fork();
+    if (pid < 0) {
+        return false;
+    }
+    if (pid == 0) {
+        ::setsid();
+        if (::fork() != 0) {
+            ::_exit(0);
+        }
+        const int null_fd = ::open("/dev/null", O_RDWR);
+        if (null_fd >= 0) {
+            ::dup2(null_fd, STDIN_FILENO);
+            ::dup2(null_fd, STDOUT_FILENO);
+            ::dup2(null_fd, STDERR_FILENO);
+        }
+        std::vector<char*> args;
+        for (const auto& a : argv) {
+            args.push_back(const_cast<char*>(a.c_str()));
+        }
+        args.push_back(nullptr);
+        ::execvp(args[0], args.data());
+        ::_exit(127);
+    }
+    int status = 0;
+    ::waitpid(pid, &status, 0);
+    return true;
+}
+
+int openUi(const std::string& url, bool print_only) {
+    if (url.rfind("http://", 0) != 0) {
+        std::cerr << "sinoctl: " << url << '\n';
+        return 1;
+    }
+    if (print_only) {
+        std::cout << url << '\n';
+        return 0;
+    }
+    std::vector<std::string> argv;
+    if (const char* custom = std::getenv("SINODRAGON_BROWSER"); custom != nullptr && *custom != '\0') {
+        argv = {custom, url};
+    } else if (const std::string browser = findAppBrowser(); !browser.empty()) {
+        argv = {browser, "--app=" + url, "--new-window"};
+    } else {
+        argv = {"xdg-open", url};
+    }
+    if (!launchDetached(argv)) {
+        std::cerr << "sinoctl: could not start a browser; open this address yourself:\n" << url << '\n';
+        return 1;
+    }
+    std::cout << "Opening the configurator with " << std::filesystem::path(argv[0]).filename().string()
+              << ".\nIf no window appears, open: " << url << '\n';
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -98,6 +198,12 @@ int main(int argc, char** argv) {
     if (words.empty()) {
         std::cerr << usage() << '\n';
         return 2;
+    }
+
+    const bool ui = words[0] == "ui";
+    const bool ui_print = ui && words.size() > 1 && words[1] == "--print";
+    if (ui) {
+        words = {"ui"};
     }
 
     std::string command;
@@ -134,6 +240,13 @@ int main(int argc, char** argv) {
         break;
     }
     ::close(fd);
+
+    if (ui) {
+        while (!reply.empty() && (reply.back() == '\n' || reply.back() == '\r')) {
+            reply.pop_back();
+        }
+        return openUi(reply, ui_print);
+    }
 
     if (!reply.empty()) {
         std::cout << reply;

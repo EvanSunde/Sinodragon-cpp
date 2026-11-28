@@ -21,9 +21,25 @@ export default defineConfig({
       },
     },
   },
+  // Development against a running daemon:
+  //   SINODRAGON_URL="$(sinoctl ui --print)" npm run dev
+  // The proxy adds the token and drops the dev server's Origin, so only use
+  // it on your own machine. `npm run dev -- --mode mock` needs no daemon.
   server: {
     proxy: {
-      '/api': { target: process.env.SINODRAGON_UI || 'http://127.0.0.1:54236', changeOrigin: false },
+      '/api': {
+        target: (process.env.SINODRAGON_URL || 'http://127.0.0.1:54236/').replace(/\/\?.*$/, ''),
+        changeOrigin: true,
+        configure(proxy) {
+          const token = /token=([0-9a-f]+)/.exec(process.env.SINODRAGON_URL || '')?.[1];
+          proxy.on('proxyReq', (req) => {
+            req.removeHeader('origin');
+            req.removeHeader('sec-fetch-site');
+            req.removeHeader('cookie');
+            if (token) req.setHeader('X-Sinodragon-Token', token);
+          });
+        },
+      },
     },
   },
 });

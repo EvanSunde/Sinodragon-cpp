@@ -3,21 +3,16 @@
   import Info from '../components/Info.svelte';
   import Keyboard from '../components/Keyboard.svelte';
   import MiniBoard from '../components/MiniBoard.svelte';
-  import { app, editProfile, edit, toast, go } from '../lib/state.svelte.js';
-  import { clock } from '../lib/clock.svelte.js';
-  import { renderLayers } from '../lib/sim.js';
+  import { app, live, editProfile, edit, toast, go, resumeAuto } from '../lib/state.svelte.js';
+  import { ownerOf } from '../lib/frames.js';
   import { activate } from '../lib/actions.js';
 
-  const active = $derived(app.status.profile);
+  const liveEdit = $derived(app.status.live_profile);
+  const active = $derived(liveEdit || app.status.profile);
   const layers = $derived(app.draft.profiles[active]?.layers ?? []);
-  const frame = $derived(renderLayers(layers, app.geo, app.draft.zones, clock.t));
+  const owner = $derived(ownerOf(layers, app.geo, app.draft.zones));
   const win = $derived(app.status.window ?? {});
-  const why = $derived.by(() => {
-    const rule = app.draft.title_rules.find((r) => r.profile && (win.title || '').toLowerCase().includes(r.contains.toLowerCase()) && (!r.class || r.class === win.class));
-    if (rule) return `title rule “${rule.contains}”`;
-    if (app.draft.mappings[win.class]?.profile) return `${win.class} is mapped to it`;
-    return 'it is the default profile';
-  });
+  const why = $derived(app.status.game ? `the game ${app.status.game} is running` : liveEdit ? 'you are editing it' : app.status.profile_reason || 'it is the default profile');
   const favs = $derived(app.favorites.filter((f) => app.draft.profiles[f]));
   const mapped = $derived(app.draft.mappings[win.class]?.profile ?? '');
 
@@ -40,10 +35,11 @@
           <span class="muted">— because {why}</span></div>
       </div>
       <div class="acts">
+        {#if liveEdit}<button class="btn" onclick={resumeAuto}><Icon name="reset" /> Resume automatic switching</button>{/if}
         <button class="btn" onclick={() => editProfile(active)}><Icon name="layers" /> Edit layers</button>
       </div>
     </div>
-    <Keyboard colors={frame.colors} owner={frame.owner} {layers} brightness={app.brightness} label="Live view of the keyboard" />
+    <Keyboard colors={live.colors} {owner} {layers} brightness={app.brightness} label="Live view of the keyboard" />
   </section>
 
   <div class="cols">

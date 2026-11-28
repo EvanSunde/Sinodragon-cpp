@@ -27,6 +27,8 @@
 #include "keyboard_configurator/runtime.hpp"
 #include "sinodragon_ui_assets.hpp"
 
+#include <libevdev/libevdev.h>
+
 namespace kb::cfg {
 
 using json::Value;
@@ -737,6 +739,21 @@ WebServer::Response WebServer::bootstrap(Runtime& runtime) {
         layout.push(r);
     }
     out["layout"] = layout;
+    // Keycode names for the hover card, by key index.
+    Value keycodes{json::Array{}};
+    {
+        std::vector<std::string> names(model.keyCount());
+        if (model.hasKeycodeMap()) {
+            for (int code = 0; code < KEY_MAX; ++code) {
+                if (auto idx = model.indexForKeycode(code); idx && *idx < names.size() && names[*idx].empty()) {
+                    const char* name = libevdev_event_code_get_name(EV_KEY, static_cast<unsigned>(code));
+                    names[*idx] = name != nullptr ? name : std::to_string(code);
+                }
+            }
+        }
+        for (auto& n : names) keycodes.push(n.empty() ? Value() : Value(n));
+    }
+    out["keycodes"] = keycodes;
     out["config"] = configJson();
     out["status"] = statusJson(runtime);
     Value recent{json::Array{}};

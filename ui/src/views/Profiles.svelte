@@ -52,14 +52,28 @@
     a.click();
     URL.revokeObjectURL(a.href);
   }
+  let importIssues = $state([]);
   async function doImport(text) {
     importErr = '';
+    importIssues = [];
     try {
-      const { name, profile } = await backend.importToml(text);
-      const final = app.draft.profiles[name] ? uniqueName(name) : name;
-      edit((d) => { d.profiles[final] = { ...profile, source: 'ui' }; });
+      const res = await backend.importToml(text);
+      const errs = (res.issues || []).filter((i) => i.level !== 'warn');
+      if (!res.ok || errs.length) {
+        importIssues = res.issues || [];
+        importErr = errs.length ? `${errs.length} problem${errs.length > 1 ? 's' : ''}; nothing was imported.` : 'Nothing to import.';
+        return;
+      }
+      const names = [];
+      edit((d) => {
+        for (const [name, profile] of Object.entries(res.profiles || {})) {
+          const final = d.profiles[name] ? uniqueName(name) : name;
+          d.profiles[final] = { layers: profile.layers, source: 'ui' };
+          names.push(final);
+        }
+      });
       importing = false; importText = '';
-      toast(`Imported ${final}${final !== name ? ` (renamed: ${name} exists)` : ''}`, { kind: 'ok', action: { label: 'Edit', run: () => editProfile(final) } });
+      toast(`Imported ${names.join(', ')}. Save to keep ${names.length > 1 ? 'them' : 'it'}.`, { kind: 'ok', action: { label: 'Edit', run: () => editProfile(names[0]) } });
     } catch (err) {
       importErr = err.message || String(err);
     }
@@ -149,7 +163,7 @@
 
 {#if exporting}
   <Modal title="Export {exporting}" onclose={() => (exporting = null)} width={620}>
-    <p class="faint small" style="margin-top:0">Paste this into any config.toml or profiles.d file, or share it.</p>
+    <p class="faint small" style="margin-top:0">Paste this into config.toml or a file in profiles.d, or share it. It includes unsaved changes.</p>
     <pre class="code mono">{exportText}</pre>
     {#snippet footer()}
       <button class="btn" onclick={() => { navigator.clipboard?.writeText(exportText); toast('Copied to clipboard', { kind: 'ok', short: true }); }}><Icon name="copy" /> Copy</button>
@@ -164,6 +178,9 @@
     <textarea class="input code mono" rows="12" bind:value={importText} placeholder={'[[profiles.my_glow.layers]]\n  type = "liquid_plasma"\n  colors = ["#000000", "#330000", "#FF4500"]'}
       ondrop={(e) => { e.stopPropagation(); onDrop(e); }}></textarea>
     {#if importErr}<div class="err" role="alert"><Icon name="alert" size={14} /> {importErr}</div>{/if}
+    {#each importIssues as i}
+      <div class="issue" class:warn={i.level === 'warn'}><span class="mono">{i.line ? `line ${i.line}` : 'file'}</span> {i.message}</div>
+    {/each}
     {#snippet footer()}
       <label class="btn"><Icon name="upload" /> Choose file<input type="file" accept=".toml,text/plain" hidden onchange={async (e) => { importText = await e.currentTarget.files[0].text(); }} /></label>
       <button class="btn primary" disabled={!importText.trim()} onclick={() => doImport(importText)}>Import</button>
@@ -199,5 +216,8 @@
   .drop { position: fixed; inset: 20px; border: 2px dashed var(--accent); border-radius: 18px; background: color-mix(in srgb, var(--bg) 80%, transparent); display: grid; place-content: center; justify-items: center; gap: 10px; z-index: 100; pointer-events: none; color: var(--accent-text); }
   .code { width: 100%; background: var(--bg-2); border: 1px solid var(--line); border-radius: 8px; padding: 12px; white-space: pre; overflow: auto; max-height: 50vh; margin: 0; height: auto; }
   textarea.code { resize: vertical; }
+  .issue { font-size: 12.5px; color: var(--err); padding: 3px 0; display: flex; gap: 8px; }
+  .issue.warn { color: var(--warn); }
+  .issue .mono { color: var(--text-3); min-width: 52px; }
   .err { color: var(--err); margin-top: 8px; display: flex; gap: 6px; align-items: center; font-size: 13px; }
 </style>

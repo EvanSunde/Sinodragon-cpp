@@ -4,9 +4,9 @@
   import Keyboard from '../components/Keyboard.svelte';
   import ParamControl from '../components/ParamControl.svelte';
   import Menu from '../components/Menu.svelte';
-  import { app, edit, editProfile, effectsById, toast, go } from '../lib/state.svelte.js';
-  import { clock } from '../lib/clock.svelte.js';
-  import { renderLayers, hexToRgb } from '../lib/sim.js';
+  import { onDestroy, untrack } from 'svelte';
+  import { app, live, edit, editProfile, effectsById, toast, go, backend, resumeAuto } from '../lib/state.svelte.js';
+  import { ownerOf } from '../lib/frames.js';
   import { errorsAt } from '../lib/validate.js';
   import { addLayer, defaultsFor, randomize, activate, renameProfile, duplicateProfile } from '../lib/actions.js';
 
@@ -17,7 +17,20 @@
   const layer = $derived(layers[sel]);
   const effs = $derived(effectsById());
   const eff = $derived(layer ? effs[layer.type] : null);
-  const frame = $derived(renderLayers(layers, app.geo, app.draft.zones, clock.t, { solo: app.solo }));
+  const owner = $derived(ownerOf(layers, app.geo, app.draft.zones, app.solo));
+  // The real keyboard while it is showing this draft; otherwise the daemon
+  // renders the draft off-screen (always when a layer is soloed, which is
+  // only ever on screen).
+  const onKeyboard = $derived(app.liveMode && app.solo === null && app.status.live_profile === name);
+  let previewColors = $state.raw([]);
+  $effect(() => {
+    if (onKeyboard) { backend.dropPreview('editor'); return; }
+    const ls = $state.snapshot(layers).map((l, i) => (app.solo === null ? l : { ...l, enabled: i === app.solo }));
+    const zs = $state.snapshot(app.draft.zones);
+    untrack(() => backend.preview('editor', ls, zs, 30, (c) => (previewColors = c)));
+  });
+  onDestroy(() => backend.dropPreview('editor'));
+  const colors = $derived(onKeyboard ? live.colors : previewColors);
   const base = $derived(`profiles.${name}.layers.${sel}`);
   const layerErrors = (i) => errorsAt(app.errors, `profiles.${name}.layers.${i}`).filter((e) => e.level !== 'warn');
 
@@ -146,6 +159,12 @@
       <button class="btn ghost sm" onclick={() => { nameDraft = name; editingName = true; }}><Icon name="edit" size={13} /> Rename</button>
     {/if}
     <span class="grow"></span>
+    {#if app.status.live_profile === name}
+      <span class="chip ok" title="The keyboard shows this draft until you save, discard or resume automatic switching"><span class="dot" style="background:var(--ok)"></span>On the keyboard</span>
+      <button class="btn ghost sm" onclick={resumeAuto}>Resume automatic</button>
+    {:else}
+      <span class="chip" title="The board here is rendered by the daemon off-screen; the keyboard shows the focused window's profile">Screen only</span>
+    {/if}
     {#if app.solo !== null}<span class="chip warn">Solo: layer {app.solo + 1} <button class="x" onclick={() => (app.solo = null)} aria-label="Stop solo">×</button></span>{/if}
     <label class="chip tgl"><input type="checkbox" bind:checked={app.showTargets} /> Show targeted keys</label>
     <button class="btn" onclick={() => activate(name)} title="Switch the keyboard to this profile"><Icon name="play" /> Show on keyboard</button>
@@ -158,7 +177,7 @@
         {#if picking.key !== 'keys'}<span class="faint">Order matters: keys fill in the order you click them.</span>{/if}
         <span class="grow"></span><button class="btn sm primary" onclick={() => (picking = null)}>Done</button></div>
     {/if}
-    <Keyboard colors={frame.colors} owner={frame.owner} {layers} mode={picking ? 'select' : 'view'} selected={pickSet} onpaint={paint} overlay={zoneOverlay}
+    <Keyboard {colors} {owner} {layers} mode={picking ? 'select' : 'view'} selected={pickSet} onpaint={paint} overlay={zoneOverlay}
       label="Preview of profile {name}" />
   </div>
 
