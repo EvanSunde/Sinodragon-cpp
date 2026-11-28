@@ -21,7 +21,9 @@ public:
 private:
     ReactiveFx fx_{ReactiveFx::Defaults{true, ReactiveFx::Style::Ripple, 1.2, 12.0, 0.6, 1.0, true}};
     double speed_{0.5};
-    double scale_{0.15};
+    double scale_{0.15};          // hue cycles per key along the wave
+    double angle_{0.0};           // wave direction in degrees: 0 = left to right, 90 = top to bottom
+    std::vector<double> proj_;    // each key's position along the wave, in keys
     double saturation_{1.0};
     double value_{1.0};
     bool use_tint_{false};

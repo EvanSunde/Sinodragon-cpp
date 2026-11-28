@@ -1,5 +1,7 @@
 #include "keyboard_configurator/rainbow_wave_preset.hpp"
 
+#include "keyboard_configurator/game_preset.hpp"
+
 #include <algorithm>
 #include <cmath>
 
@@ -36,9 +38,9 @@ RgbColor hsvToRgb(double h, double s, double v) {
     }
 
     return {
-        static_cast<std::uint8_t>(std::clamp((r + m) * 255.0, 0.0, 255.0)),
-        static_cast<std::uint8_t>(std::clamp((g + m) * 255.0, 0.0, 255.0)),
-        static_cast<std::uint8_t>(std::clamp((b + m) * 255.0, 0.0, 255.0))
+        static_cast<std::uint8_t>(std::lround(std::clamp((r + m) * 255.0, 0.0, 255.0))),
+        static_cast<std::uint8_t>(std::lround(std::clamp((g + m) * 255.0, 0.0, 255.0))),
+        static_cast<std::uint8_t>(std::lround(std::clamp((b + m) * 255.0, 0.0, 255.0)))
     };
 }
 }  // namespace
@@ -82,6 +84,13 @@ void RainbowWavePreset::configure(const ParameterMap& params) {
         if (tint_mix_ < 0.0) tint_mix_ = 0.0;
         if (tint_mix_ > 1.0) tint_mix_ = 1.0;
     }
+    if (auto it = params.find("angle"); it != params.end()) {
+        try {
+            angle_ = std::stod(it->second);
+        } catch (...) {
+        }
+    }
+    proj_.clear();  // rebuilt with the new angle on the next frame
 }
 
 EffectSchema RainbowWavePreset::describe() const {
@@ -95,9 +104,12 @@ EffectSchema RainbowWavePreset::describe() const {
                          "How many times per second each key runs through the whole rainbow. "
                          "Higher = faster cycling; negative values send the wave the other way."),
             schema::real("scale", 0.0, 0.5, 0.01, 0.15,
-                         "How much the colour changes from one key to the next. Higher = narrower "
-                         "bands with several rainbows across the board; 0 = every key the same "
-                         "colour, changing in unison."),
+                         "Hue cycles per key along the wave, measured on the physical board. "
+                         "Higher = narrower bands with several rainbows across the board; 0 = every "
+                         "key the same colour, changing in unison."),
+            schema::real("angle", -180.0, 180.0, 5.0, 0.0,
+                         "Direction the wave travels, in degrees. 0 runs left to right, 90 top to "
+                         "bottom, 45 diagonally; negative angles go the other way round."),
             schema::real("saturation", 0.0, 1.0, 0.01, 1.0,
                          "How vivid the colours are. Lower = paler pastels; 0 = plain white."),
             schema::real("value", 0.0, 1.0, 0.01, 1.0,
@@ -127,8 +139,24 @@ void RainbowWavePreset::render(const KeyboardModel& model,
         frame.resize(total);
     }
 
+    if (proj_.size() != total) {
+        // Distance along the wave direction, in keys. The hue used to follow
+        // the key's packet index, which on this board runs down each physical
+        // column in turn -- a sawtooth of colour, not a wave.
+        const KeyPositions positions = physicalKeyPositions(model);
+        const double rad = angle_ * 3.14159265358979323846 / 180.0;
+        // Snap the float noise off exact angles (cos 90 deg is 6e-17, not 0).
+        auto snap = [](double v) { return std::fabs(v) < 1e-9 ? 0.0 : v; };
+        const double ux = snap(std::cos(rad));
+        const double uy = snap(std::sin(rad));
+        proj_.assign(total, 0.0);
+        for (std::size_t k = 0; k < total; ++k) {
+            proj_[k] = (positions.x[k] * ux + positions.y[k] * uy) * positions.keys_across;
+        }
+    }
+
     for (std::size_t idx = 0; idx < total; ++idx) {
-        double phase = (static_cast<double>(idx) * scale_ + time_seconds * speed_) * 360.0;
+        double phase = (proj_[idx] * scale_ - time_seconds * speed_) * 360.0;
         phase = std::fmod(phase, 360.0);
         if (phase < 0) {
             phase += 360.0;

@@ -2,6 +2,7 @@
 
 #include <vector>
 
+#include "keyboard_configurator/color_ramp.hpp"
 #include "keyboard_configurator/preset.hpp"
 #include "keyboard_configurator/reactive_fx.hpp"
 
@@ -33,6 +34,7 @@ private:
     double contrast_{1.0};
     RgbColor color_low_{0, 0, 0};
     RgbColor color_high_{255, 180, 80};
+    ColorRamp ramp_{{RgbColor{0, 0, 0}, RgbColor{255, 180, 80}}};
 
     bool reactive_enabled_{false};
     double reactive_history_{1.2};

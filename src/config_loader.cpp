@@ -229,6 +229,8 @@ RuntimeConfig ConfigLoader::loadFromFile(const std::string& path,
         {}, {}
     };
     config.brightness = std::clamp(brightness, 0, 100);
+    config.transition_ms =
+        std::clamp(static_cast<int>(device["transition_ms"].value_or(350)), 0, 5000);
     config.min_send_interval_ms =
         std::clamp(static_cast<int>(device["min_send_interval_ms"].value_or(33)), 0, 1000);
     config.reactive_frame_interval_ms =

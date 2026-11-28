@@ -171,7 +171,10 @@ private:
     // anywhere, including while engine_mutex_ is held.
     void wake();
 
-    bool applyProfileLocked(const std::string& profile);
+    // `fade` crossfades from what is on the keyboard now, when the profile
+    // actually changes and nothing (game, overlay, Chroma) owns the display.
+    bool applyProfileLocked(const std::string& profile, bool fade = false);
+    void beginTransitionLocked();
     std::string describeStatus();
     std::string describePresets();
     std::string describeProfiles();
@@ -265,6 +268,13 @@ private:
     std::atomic<int> frame_interval_ms_{33};
     std::atomic<int> reactive_frame_interval_ms_{33};
     std::atomic<int> min_send_interval_ms_{33};
+    std::atomic<int> transition_ms_{350};
+    // Crossfade state; guarded by engine_mutex_. last_output_ is what was
+    // last sent, fade_from_ the snapshot the current fade starts from.
+    KeyColorFrame last_output_;
+    KeyColorFrame fade_from_;
+    std::chrono::steady_clock::time_point fade_start_{};
+    bool fade_active_{false};
     // The last payload the device accepted; an identical frame is not resent.
     // Render thread only.
     std::vector<std::uint8_t> last_payload_;

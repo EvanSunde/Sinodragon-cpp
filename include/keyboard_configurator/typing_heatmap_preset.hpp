@@ -2,6 +2,8 @@
 
 #include <vector>
 
+#include "keyboard_configurator/color_ramp.hpp"
+#include "keyboard_configurator/game_preset.hpp"
 #include "keyboard_configurator/preset.hpp"
 
 namespace kb::cfg {
@@ -25,7 +27,7 @@ private:
     [[nodiscard]] RgbColor colorForHeat(double heat) const;
 
     KeyActivityProviderPtr provider_;
-    double last_poll_{0.0};
+    std::uint64_t cursor_{0};
     double last_time_{-1.0};
 
     std::vector<double> heat_;
@@ -39,6 +41,8 @@ private:
     double ceiling_{1.0};
 
     std::vector<RgbColor> palette_;
+    mutable ColorRamp ramp_;  // built from palette_ on first use
+    GameBoard board_;
     RgbColor color_cold_{0, 0, 0};
 };
 

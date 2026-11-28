@@ -1,5 +1,7 @@
 #include "keyboard_configurator/smoke_preset.hpp"
 
+#include "keyboard_configurator/game_preset.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cctype>
@@ -134,6 +136,7 @@ void SmokePreset::configure(const ParameterMap& params) {
     if (auto it = params.find("reactive_push"); it != params.end()) {
         reactive_push_ = parseBool(it->second);
     }
+    ramp_.setStops({color_low_, color_high_});
 }
 
 EffectSchema SmokePreset::describe() const {
@@ -213,22 +216,9 @@ EffectSchema SmokePreset::describe() const {
 }
 
 void SmokePreset::buildCoords(const KeyboardModel& model) {
-    const auto& layout = model.layout();
-    std::size_t total = model.keyCount();
-    xs_.assign(total, 0.0);
-    ys_.assign(total, 0.0);
-    std::size_t idx = 0;
-    double rows = static_cast<double>(layout.size());
-    double max_cols = 1.0;
-    for (const auto& row : layout) max_cols = std::max<double>(max_cols, row.size());
-    for (std::size_t r = 0; r < layout.size(); ++r) {
-        const auto& row = layout[r];
-        for (std::size_t c = 0; c < row.size(); ++c) {
-            xs_[idx] = max_cols > 1.0 ? static_cast<double>(c) / (max_cols - 1.0) : 0.0;
-            ys_[idx] = rows > 1.0 ? static_cast<double>(r) / (rows - 1.0) : 0.0;
-            ++idx;
-        }
-    }
+    const KeyPositions positions = physicalKeyPositions(model);
+    xs_ = positions.x;
+    ys_ = positions.y;
     coords_built_ = true;
 }
 
@@ -306,12 +296,9 @@ void SmokePreset::render(const KeyboardModel& model,
         v = std::pow(std::clamp(v, 0.0, 1.0), 3.0); 
 
         // Color Blending
-        RgbColor c{};
-        // 'color_low_' is usually background (black/transparent)
-        // 'color_high_' is the smoke color (gray/white)
-        c.r = static_cast<std::uint8_t>(std::clamp<int>(std::lround(lerp(color_low_.r, color_high_.r, v)), 0, 255));
-        c.g = static_cast<std::uint8_t>(std::clamp<int>(std::lround(lerp(color_low_.g, color_high_.g, v)), 0, 255));
-        c.b = static_cast<std::uint8_t>(std::clamp<int>(std::lround(lerp(color_low_.b, color_high_.b, v)), 0, 255));
+        // Low (background) to high (smoke) through OKLab, so a coloured pair
+        // such as dark red to green passes through amber rather than mud.
+        const RgbColor c = ramp_.at(v);
         frame.setColor(i, c);
     }
 

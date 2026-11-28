@@ -71,6 +71,7 @@ void TypingHeatmapPreset::configure(const ParameterMap& params) {
         }
         if (!parsed.empty()) {
             palette_ = std::move(parsed);
+            ramp_ = ColorRamp{};
         }
     }
 }
@@ -108,23 +109,18 @@ EffectSchema TypingHeatmapPreset::describe() const {
 
 void TypingHeatmapPreset::setKeyActivityProvider(KeyActivityProviderPtr provider) {
     provider_ = std::move(provider);
-    last_poll_ = provider_ ? provider_->nowSeconds() : 0.0;
+    cursor_ = provider_ ? provider_->latestSequence() : 0;
 }
 
 RgbColor TypingHeatmapPreset::colorForHeat(double heat) const {
-    if (palette_.empty()) {
-        // Cold blue through cyan and yellow to hot white.
+    if (ramp_.empty()) {
+        // Cold blue through cyan and yellow to hot white, through OKLab so
+        // the cyan-to-yellow step does not dip through grey.
         static const std::vector<RgbColor> kDefault = {
             {0, 0, 40}, {0, 90, 200}, {0, 220, 200}, {220, 220, 40}, {255, 90, 20}, {255, 255, 255}};
-        const double position = std::clamp(heat, 0.0, 1.0) * (kDefault.size() - 1);
-        const auto low = static_cast<std::size_t>(position);
-        const auto high = std::min(low + 1, kDefault.size() - 1);
-        return mixColors(kDefault[low], kDefault[high], position - low);
+        ramp_.setStops(palette_.empty() ? kDefault : palette_);
     }
-    const double position = std::clamp(heat, 0.0, 1.0) * (palette_.size() - 1);
-    const auto low = static_cast<std::size_t>(position);
-    const auto high = std::min(low + 1, palette_.size() - 1);
-    return mixColors(palette_[low], palette_[high], position - low);
+    return ramp_.at(heat);
 }
 
 void TypingHeatmapPreset::render(const KeyboardModel& model, double time_seconds,
@@ -150,10 +146,7 @@ void TypingHeatmapPreset::render(const KeyboardModel& model, double time_seconds
     }
 
     if (provider_) {
-        const double now = provider_->nowSeconds();
-        const double window = std::max(0.0, now - last_poll_);
-        last_poll_ = now;
-        for (const auto& event : provider_->recentEvents(window)) {
+        for (const auto& event : provider_->eventsSince(cursor_)) {
             if (event.key_index < heat_.size()) {
                 heat_[event.key_index] = std::min(ceiling_, heat_[event.key_index] + gain_);
             }
@@ -162,9 +155,14 @@ void TypingHeatmapPreset::render(const KeyboardModel& model, double time_seconds
 
     // Bleed a little heat into physical neighbours so hot regions read as
     // regions rather than as isolated dots.
-    if (spread_ > 0.0) {
-        GameBoard board;
-        board.build(model);
+    if (spread_ > 0.0 && dt > 0.0) {
+        if (board_.width() == 0) {
+            board_.build(model);
+        }
+        const GameBoard& board = board_;
+        // `spread` is the share that bleeds per 0.1 s; compounding it per
+        // frame instead made heat spread three times faster at 30 fps.
+        const double share = 1.0 - std::pow(1.0 - std::clamp(spread_, 0.0, 0.99), dt / 0.1);
         scratch_ = heat_;
         for (int y = 0; y < board.height(); ++y) {
             for (int x = 0; x < board.width(); ++x) {
@@ -183,7 +181,7 @@ void TypingHeatmapPreset::render(const KeyboardModel& model, double time_seconds
                 }
                 if (neighbour_count > 0) {
                     const double average = neighbour_sum / neighbour_count;
-                    scratch_[*centre] = heat_[*centre] * (1.0 - spread_) + average * spread_;
+                    scratch_[*centre] = heat_[*centre] * (1.0 - share) + average * share;
                 }
             }
         }

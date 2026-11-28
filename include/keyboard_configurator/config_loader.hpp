@@ -103,6 +103,11 @@ struct RuntimeConfig {
     // keyboard controllers can stall or reset under back-to-back reports.
     int min_send_interval_ms{33};
 
+    // [device] transition_ms: crossfade length when the profile changes
+    // (window focus, `profile`, a hold expiring). 0 cuts instantly. The
+    // shortcut overlay, games and Chroma always switch instantly.
+    int transition_ms{350};
+
     // [device] config_watch_mode: start watching the config file immediately
     // rather than waiting for a `watch on` command.
     bool config_watch_mode{false};

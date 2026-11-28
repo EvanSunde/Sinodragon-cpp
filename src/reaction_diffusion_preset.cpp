@@ -1,5 +1,7 @@
 #include "keyboard_configurator/reaction_diffusion_preset.hpp"
 
+#include "keyboard_configurator/game_preset.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cctype>
@@ -69,6 +71,7 @@ void ReactionDiffusionPreset::configure(const ParameterMap& params) {
     parseClamp("injection_radius", injection_radius_, 0.001);
     parseClamp("injection_decay", injection_decay_, 0.01);
     parseClamp("injection_history", injection_history_, 0.05);
+    ramp_.setStops({color_a_, color_b_});
 }
 
 EffectSchema ReactionDiffusionPreset::describe() const {
@@ -161,7 +164,12 @@ void ReactionDiffusionPreset::initGrid() {
 }
 
 void ReactionDiffusionPreset::step(double dt) {
-    std::vector<double> u2(u_), v2(v_);
+    // Scratch grids kept between steps: this runs several times a frame, and
+    // copying two 3k-cell grids each time was pure allocation churn.
+    u2_.resize(u_.size());
+    v2_.resize(v_.size());
+    auto& u2 = u2_;
+    auto& v2 = v2_;
     auto at = [&](int x, int y) -> int {
         x = (x + width_) % width_;
         y = (y + height_) % height_;
@@ -186,22 +194,13 @@ void ReactionDiffusionPreset::step(double dt) {
 }
 
 void ReactionDiffusionPreset::buildCoords(const KeyboardModel& model) {
-    const auto& layout = model.layout();
-    std::size_t total = model.keyCount();
-    xs_.assign(total, 0.0);
-    ys_.assign(total, 0.0);
-    std::size_t idx = 0;
-    double rows = static_cast<double>(layout.size());
-    double max_cols = 1.0;
-    for (const auto& row : layout) max_cols = std::max<double>(max_cols, row.size());
-    for (std::size_t r = 0; r < layout.size(); ++r) {
-        const auto& row = layout[r];
-        for (std::size_t c = 0; c < row.size(); ++c) {
-            xs_[idx] = max_cols > 1.0 ? static_cast<double>(c) / (max_cols - 1.0) : 0.0;
-            ys_[idx] = rows > 1.0 ? static_cast<double>(r) / (rows - 1.0) : 0.0;
-            ++idx;
-        }
-    }
+    // Physical positions, width spanning 0..1. Mapped onto the simulation
+    // grid with the same scale on both axes (see render), so neighbouring
+    // keys sample neighbouring cells in every direction -- the old transposed
+    // mapping put vertically adjacent keys 16 cells apart, which read as noise.
+    const KeyPositions positions = physicalKeyPositions(model);
+    xs_ = positions.x;
+    ys_ = positions.y;
     coords_built_ = true;
 }
 
@@ -232,8 +231,10 @@ void ReactionDiffusionPreset::render(const KeyboardModel& model,
     for (std::size_t i = 0; i < total; ++i) {
         double x = xs_[i];
         double y = ys_[i];
+        // Same cells-per-unit on both axes: the board is about 3x wider than
+        // tall, and so is the default 96x32 grid.
         double gx = (x * zoom_) * (width_ - 1);
-        double gy = (y * zoom_) * (height_ - 1);
+        double gy = (y * zoom_) * (width_ - 1);
         int x0 = static_cast<int>(std::floor(gx));
         int y0 = static_cast<int>(std::floor(gy));
         double tx = gx - x0;
@@ -247,10 +248,7 @@ void ReactionDiffusionPreset::render(const KeyboardModel& model,
         double vx1 = v01 * (1.0 - tx) + v11 * tx;
         double vxy = vx0 * (1.0 - ty) + vx1 * ty;
         double t = std::clamp(vxy, 0.0, 1.0);
-        RgbColor c{};
-        c.r = static_cast<std::uint8_t>(std::clamp<int>(static_cast<int>(std::lround(color_a_.r * (1.0 - t) + color_b_.r * t)), 0, 255));
-        c.g = static_cast<std::uint8_t>(std::clamp<int>(static_cast<int>(std::lround(color_a_.g * (1.0 - t) + color_b_.g * t)), 0, 255));
-        c.b = static_cast<std::uint8_t>(std::clamp<int>(static_cast<int>(std::lround(color_a_.b * (1.0 - t) + color_b_.b * t)), 0, 255));
+        const RgbColor c = ramp_.at(t);
         frame.setColor(i, c);
     }
 
@@ -292,8 +290,8 @@ void ReactionDiffusionPreset::applyKeyActivityInjection(double frame_scale) {
         if (weight <= 0.0) {
             continue;
         }
-        double gx = xs_[ev.key_index] * (width_ - 1);
-        double gy = ys_[ev.key_index] * (height_ - 1);
+        double gx = xs_[ev.key_index] * zoom_ * (width_ - 1);
+        double gy = ys_[ev.key_index] * zoom_ * (width_ - 1);
         int cx = static_cast<int>(std::round(gx));
         int cy = static_cast<int>(std::round(gy));
 
