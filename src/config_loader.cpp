@@ -1,5 +1,7 @@
 #include "keyboard_configurator/config_loader.hpp"
 
+#include "keyboard_configurator/theme.hpp"
+
 // Use the system package or local include path
 #define TOML_EXCEPTIONS 1
 #include <toml++/toml.hpp>
@@ -292,9 +294,64 @@ RuntimeConfig ConfigLoader::loadFromFile(const std::string& path,
         }
     }
 
+    // --- [theme]: wallpaper colours --------------------------------------
+    // Loaded up front so every effect below can use them. A missing or
+    // unreadable file is a warning, not an error: @tokens then fall back to a
+    // built-in palette, so a themed config always loads.
+    Theme theme = Theme::fallback();
+    if (tbl["theme"]["enabled"].value_or(true)) {
+        if (auto source = tbl["theme"]["source"].value<std::string>()) {
+            std::string error;
+            if (auto loaded = Theme::fromFile(*source, &error)) {
+                theme = std::move(*loaded);
+            } else {
+                warn("[theme] " + error + "; using the built-in colours.");
+            }
+        } else {
+            for (const auto& candidate : Theme::candidatePaths()) {
+                if (!std::filesystem::exists(candidate)) continue;
+                std::string error;
+                if (auto loaded = Theme::fromFile(candidate, &error)) {
+                    theme = std::move(*loaded);
+                    break;
+                }
+            }
+        }
+    }
+    bool theme_used = false;
+
+    // `theme = true` (or "tertiary" to lead with the other hue) fills in the
+    // effect's colours from the theme; anything the layer sets itself wins.
+    // Then any `@name` in any setting becomes that theme colour.
+    auto applyTheme = [&](const std::string& type, ParameterMap& params) {
+        if (auto it = params.find("theme"); it != params.end()) {
+            std::string mode = it->second;
+            std::transform(mode.begin(), mode.end(), mode.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            params.erase(it);
+            if (mode != "false" && mode != "0" && mode != "off" && mode != "none") {
+                for (const auto& [key, value] : Theme::recipe(type, mode)) {
+                    params.emplace(key, value);
+                }
+                theme_used = true;
+            }
+        }
+        for (auto& [key, value] : params) {
+            if (!Theme::hasToken(value)) continue;
+            std::vector<std::string> unknown;
+            value = theme.resolve(value, &unknown);
+            theme_used = true;
+            for (const auto& name : unknown) {
+                warn("Effect '" + type + "', " + key + ": no theme colour '@" + name +
+                     "'; using @accent. `sinoctl theme` lists them.");
+            }
+        }
+    };
+
     auto createPreset = [&](const std::string& type,
                             ParameterMap params,
                             LayerStyle style = LayerStyle{}) -> std::optional<std::size_t> {
+        applyTheme(type, params);
         if (type == "chroma") {
             // A layer's own settings win; anything it leaves out comes from [chroma].
             for (const auto& [key, value] : chroma_params) {
@@ -585,6 +642,9 @@ RuntimeConfig ConfigLoader::loadFromFile(const std::string& path,
         config.ui.port = (port > 0 && port < 65536) ? port : 54236;
     }
 
+    config.theme_source = theme.source();
+    config.theme_used = theme_used;
+    config.theme_colors = theme.ledColors();
     config.warnings = std::move(warnings);
     return config;
 }

@@ -50,6 +50,7 @@ add_library(sinodragon_core STATIC
     src/input_devices.cpp
     src/reactive_fx.cpp
     src/color_ramp.cpp
+    src/theme.cpp
     src/preset_registry.cpp
     src/preset_catalog.cpp
     src/effect_schema.cpp
@@ -178,6 +179,9 @@ add_test(NAME reactive COMMAND reactive_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 add_executable(effects_test tests/effects_test.cpp)
 target_link_libraries(effects_test PRIVATE sinodragon_core)
 add_test(NAME effects COMMAND effects_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+add_executable(theme_test tests/theme_test.cpp)
+target_link_libraries(theme_test PRIVATE sinodragon_core)
+add_test(NAME theme COMMAND theme_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 add_executable(presets_test tests/presets_test.cpp)
 target_link_libraries(presets_test PRIVATE sinodragon_core)
 add_test(NAME presets COMMAND presets_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)

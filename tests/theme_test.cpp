@@ -1,0 +1,155 @@
+// Wallpaper colours: reading matugen/pywal files, turning pastels into LED
+// colours, @tokens, per-effect recipes, harmony-based palettes, and the
+// loader applying all of it.
+
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <memory>
+#include <set>
+#include <string>
+
+#include "keyboard_configurator/color_ramp.hpp"
+#include "keyboard_configurator/config_loader.hpp"
+#include "keyboard_configurator/preset_registry.hpp"
+#include "keyboard_configurator/static_color_preset.hpp"
+#include "keyboard_configurator/theme.hpp"
+
+using namespace kb::cfg;
+
+namespace {
+
+int failures = 0;
+
+void check(bool ok, const std::string& what) {
+    std::cout << (ok ? "  ok   " : "  FAIL ") << what << '\n';
+    if (!ok) ++failures;
+}
+
+std::string write(const std::string& path, const std::string& text) {
+    std::ofstream(path) << text;
+    return path;
+}
+
+double chroma(RgbColor c) { return oklch::fromRgb(c).C; }
+double hue(RgbColor c) { return oklch::fromRgb(c).h; }
+double hueGap(double a, double b) {
+    const double d = std::fabs(a - b);
+    return std::min(d, 360.0 - d);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    const std::string dir = std::filesystem::absolute(argc > 1 ? argv[1] : "tests").string();
+    const std::string tmp = std::string(std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "/tmp");
+
+    std::cout << "reading theme files\n";
+    // A trimmed matugen colors.json (a violet wallpaper).
+    const std::string matugen = write(tmp + "/sino_theme_matugen.json", R"({
+  "background": "#141218", "primary": "#d1bcff", "secondary": "#cec0ec",
+  "tertiary": "#f6bc72", "primary_container": "#553896", "surface": "#141218"
+})");
+    std::string error;
+    const auto theme = Theme::fromFile(matugen, &error);
+    check(theme.has_value(), "matugen colors.json loads" + (error.empty() ? "" : ": " + error));
+    if (!theme) return 1;
+    check(theme->color("primary_container").has_value(), "its own roles are kept (@primary_container)");
+
+    const std::string pywal = write(tmp + "/sino_theme_pywal.json", R"({
+  "special": {"background": "#0b0d10", "foreground": "#c5c8c6"},
+  "colors": {"color0": "#0b0d10", "color1": "#d0503c", "color2": "#3c8d5a",
+             "color3": "#e0b040", "color4": "#4068c0", "color5": "#a050b0"}
+})");
+    const auto wal = Theme::fromFile(pywal, &error);
+    check(wal.has_value() && wal->color("accent").has_value(), "a pywal file loads and gets LED colours");
+    check(!Theme::fromFile(tmp + "/sino_theme_missing.json", &error), "a missing file is reported, not thrown");
+
+    std::cout << "LED colours\n";
+    const RgbColor pastel = *theme->color("primary");
+    const RgbColor accent = *theme->color("accent");
+    check(chroma(accent) > chroma(pastel) * 1.5, "the pastel primary becomes a vivid accent");
+    check(hueGap(hue(accent), hue(pastel)) < 6.0, "...keeping its hue");
+    check(hueGap(hue(*theme->color("accent3")), hue(*theme->color("tertiary"))) < 6.0,
+          "@accent3 follows the tertiary");
+    const RgbColor bg = *theme->color("bg");
+    check(bg.r + bg.g + bg.b < 90 && !(bg.r == bg.g && bg.g == bg.b), "@bg is near-black with a tint");
+
+    std::cout << "tokens and recipes\n";
+    std::vector<std::string> unknown;
+    const std::string resolved = theme->resolve("@bg, @accent,#123456", &unknown);
+    check(resolved.find('@') == std::string::npos && resolved.find("#123456") != std::string::npos,
+          "@tokens become colours, plain colours stay");
+    (void)theme->resolve("@nope", &unknown);
+    check(unknown.size() == 1 && unknown[0] == "nope", "an unknown token is reported");
+    check(!Theme::recipe("liquid_plasma", "primary").empty() && Theme::recipe("system_meter", "").empty(),
+          "recipes exist for colour effects, not for meters");
+    const auto led = Theme::recipe("static_color", "tertiary");
+    check(led.at("color") == "@accent3", "lead = tertiary swaps the hues");
+
+    std::cout << "palettes\n";
+    const ParameterMap a = theme->variation("triad", 5).palette("liquid_plasma");
+    const ParameterMap b = theme->variation("triad", 5).palette("liquid_plasma");
+    const ParameterMap c = theme->variation("triad", 6).palette("liquid_plasma");
+    check(a == b, "the same seed gives the same palette");
+    check(a != c, "a different seed gives a different one");
+    {
+        const Theme comp = theme->variation("complementary", 1);
+        const double gap = hueGap(hue(*comp.color("accent")), hue(*comp.color("accent3")));
+        check(gap > 150.0, "complementary puts the two hues opposite (" + std::to_string(int(gap)) + " deg)");
+        const Theme mono = theme->variation("mono", 1);
+        check(hueGap(hue(*mono.color("accent")), hue(*mono.color("accent3"))) < 8.0, "mono keeps one hue");
+        const Theme near = theme->variation("analogous", 3);
+        check(hueGap(hue(*near.color("accent")), hue(*theme->color("accent"))) <= 23.0,
+              "palettes stay near the wallpaper's own hue");
+    }
+    std::set<std::string> seen;
+    for (unsigned s = 0; s < 12; ++s) seen.insert(theme->variation("random", s).palette("smoke").at("color_high"));
+    check(seen.size() >= 10, "random gives real variety (" + std::to_string(seen.size()) + "/12 distinct)");
+
+    std::cout << "config loader\n";
+    {
+        PresetRegistry registry;
+        registry.registerPreset("chroma", [] { return std::make_unique<StaticColorPreset>(); });
+        registry.registerPreset("static_color", [] { return std::make_unique<StaticColorPreset>(); });
+        ConfigLoader loader(registry);
+        const std::string cfg = write(tmp + "/sino_theme_cfg.toml",
+            "[device]\n  name = \"test\"\n  layout = \"" + dir + "/../configs/example_layout.csv\"\n"
+            "  transport = \"logging\"\n"
+            "[theme]\n  source = \"" + matugen + "\"\n"
+            "[hypr]\n  enabled = false\n"
+            "[[profiles.a.layers]]\n  type = \"static_color\"\n  theme = true\n"
+            "[[profiles.b.layers]]\n  type = \"static_color\"\n  theme = true\n  color = \"#010203\"\n"
+            "[[profiles.c.layers]]\n  type = \"static_color\"\n  color = \"@deep3\"\n");
+        RuntimeConfig config = loader.loadFromFile(cfg);
+        check(config.theme_source == matugen && config.theme_used, "[theme] source is loaded and marked in use");
+        check(config.preset_parameters.size() >= 3, "all three themed layers load");
+        if (config.preset_parameters.size() >= 3) {
+            check(config.preset_parameters[0].at("color") == theme->resolve("@accent"),
+                  "theme = true fills in the recipe");
+            check(config.preset_parameters[1].at("color") == "#010203", "...but a layer's own colour wins");
+            check(config.preset_parameters[2].at("color") == theme->resolve("@deep3"), "@tokens resolve");
+            check(!config.preset_parameters[0].count("theme"), "the theme key is not passed to the effect");
+        }
+        const std::string broken = write(tmp + "/sino_theme_cfg2.toml",
+            "[device]\n  name = \"test\"\n  layout = \"" + dir + "/../configs/example_layout.csv\"\n"
+            "  transport = \"logging\"\n[theme]\n  source = \"/nonexistent/colors.json\"\n"
+            "[[profiles.a.layers]]\n  type = \"static_color\"\n  color = \"@accent\"\n");
+        bool loaded = false;
+        try {
+            RuntimeConfig fallback = loader.loadFromFile(broken);
+            loaded = fallback.theme_source.empty() && !fallback.warnings.empty();
+        } catch (...) {
+        }
+        check(loaded, "a missing theme file falls back with a warning instead of failing the config");
+    }
+
+    for (const char* f : {"/sino_theme_matugen.json", "/sino_theme_pywal.json", "/sino_theme_cfg.toml",
+                          "/sino_theme_cfg2.toml"}) {
+        std::remove((tmp + f).c_str());
+    }
+    std::cout << (failures == 0 ? "all passed\n" : std::to_string(failures) + " failed\n");
+    return failures == 0 ? 0 : 1;
+}

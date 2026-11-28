@@ -1,9 +1,13 @@
 #include "keyboard_configurator/runtime.hpp"
 
+#include "keyboard_configurator/theme.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <optional>
 #include <iostream>
+#include <cstdio>
+#include <filesystem>
 #include <sstream>
 #include <tuple>
 
@@ -99,6 +103,9 @@ Runtime::Runtime(RuntimeConfig config, std::string config_path, const ConfigLoad
     transition_ms_.store(config.transition_ms);
     brightness_.store(std::clamp(config.brightness, 0, 100));
     watch_config_on_start_ = config.config_watch_mode;
+    theme_source_ = config.theme_source;
+    theme_used_ = config.theme_used;
+    theme_colors_ = config.theme_colors;
 
     engine_.setKeyActivityProvider(key_activity_);
     engine_.setSystemState(system_state_);
@@ -164,9 +171,11 @@ void Runtime::start() {
     if (watch_config_on_start_) {
         startConfigWatch();
     }
+    startThemeWatch();
 }
 
 void Runtime::stop() {
+    stopThemeWatch();
     stopConfigWatch();
 
     if (stop_.exchange(true)) {
@@ -572,6 +581,23 @@ void Runtime::applyPresetParameter(std::size_t index, const std::string& key, co
     wake();
 }
 
+bool Runtime::applyPresetParameters(std::size_t index, const ParameterMap& values) {
+    {
+        std::lock_guard<std::mutex> guard(engine_mutex_);
+        if (index >= engine_.presetCount()) {
+            return false;
+        }
+        preset_parameters_.resize(engine_.presetCount());
+        for (const auto& [key, value] : values) {
+            preset_parameters_[index][key] = value;
+        }
+        beginTransitionLocked();
+        engine_.presetAt(index).configure(preset_parameters_[index]);
+    }
+    wake();
+    return true;
+}
+
 void Runtime::refreshRender() {
     wake();
 }
@@ -636,6 +662,12 @@ std::string Runtime::reload() {
 
     {
         std::lock_guard<std::mutex> guard(engine_mutex_);
+
+        // Whatever changed -- a saved edit, a new wallpaper -- glide to it.
+        beginTransitionLocked();
+        theme_source_ = fresh.theme_source;
+        theme_used_ = fresh.theme_used;
+        theme_colors_ = fresh.theme_colors;
 
         engine_.setPresets(std::move(fresh.presets), std::move(fresh.preset_masks));
         engine_.setLayerStyles(std::move(fresh.preset_styles));
@@ -733,6 +765,11 @@ std::string Runtime::execute(const std::string& line) {
                "  metric <name> <0..1>      feed a value to a system_meter layer\n"
                "  state <name> <value>      set a status_light state (ok/warn/fail/busy/off)\n"
                "  watch <on|off>            watch the config file for changes\n"
+               "  theme                     the wallpaper colours and where they came from\n"
+               "  palette <effect|layer> [harmony] [seed]\n"
+               "                            a palette from the wallpaper; with a layer index it\n"
+               "                            is applied live. Harmonies: wallpaper analogous\n"
+               "                            complementary split triad mono random (default)\n"
                "  ui                        the configurator's address (sinoctl ui opens it)\n"
                "  quit                      shut the daemon down";
     }
@@ -787,6 +824,12 @@ std::string Runtime::execute(const std::string& line) {
     }
     if (cmd == "watch") {
         return cmdWatch(args);
+    }
+    if (cmd == "theme") {
+        return themeCommand(args);
+    }
+    if (cmd == "palette") {
+        return paletteCommand(args);
     }
     if (cmd == "ui") {
         return cmdUi();
@@ -1088,7 +1131,7 @@ std::string Runtime::cmdComplete(const std::string& args) {
         static const char* kCommands[] = {
             "help",  "status", "list",   "profiles", "profile", "brightness", "frame",
             "set",   "toggle", "game",   "metric",   "state",   "reload",     "watch",
-            "quit",  "complete", "pomodoro", "chroma", "ui",
+            "quit",  "complete", "pomodoro", "chroma", "ui", "theme", "palette",
         };
         for (const char* command : kCommands) {
             out << command << '\n';
@@ -1821,6 +1864,205 @@ json::Value Runtime::statusJson() const {
     out["watching_config"] = Value(config_watch_enabled_.load());
     out["warnings"] = Value(static_cast<double>(config_warnings_.size()));
     return out;
+}
+
+// --- Wallpaper colours ---------------------------------------------------
+
+namespace {
+
+// A coloured block for the terminal, so `theme` and `palette` show the
+// colours rather than just name them.
+std::string swatch(RgbColor c) {
+    std::ostringstream out;
+    out << "\x1b[48;2;" << int(c.r) << ';' << int(c.g) << ';' << int(c.b) << "m      \x1b[0m";
+    return out.str();
+}
+
+std::string hexOf(RgbColor c) {
+    char buf[8];
+    std::snprintf(buf, sizeof(buf), "#%02x%02x%02x", c.r, c.g, c.b);
+    return buf;
+}
+
+Theme loadThemeOrFallback(const std::string& source) {
+    if (!source.empty()) {
+        if (auto theme = Theme::fromFile(source, nullptr)) {
+            return *theme;
+        }
+    }
+    return Theme::fallback();
+}
+
+}  // namespace
+
+std::string Runtime::themeCommand(const std::string& args) {
+    (void)args;
+    std::string source;
+    bool used = false;
+    std::vector<std::pair<std::string, RgbColor>> colors;
+    {
+        std::lock_guard<std::mutex> guard(engine_mutex_);
+        source = theme_source_;
+        used = theme_used_;
+        colors = theme_colors_;
+    }
+    std::ostringstream out;
+    out << "source:  " << (source.empty() ? "built-in fallback (no matugen or pywal file found)" : source)
+        << '\n'
+        << "in use:  " << (used ? "yes, following the wallpaper" : "no layer uses it yet") << '\n';
+    for (const auto& [name, color] : colors) {
+        out << "  @" << name << std::string(name.size() < 9 ? 9 - name.size() : 1, ' ')
+            << swatch(color) << ' ' << hexOf(color) << '\n';
+    }
+    out << "Use @name in any colour setting, `theme = true` on a layer for a ready "
+           "combination,\nor `palette <effect>` for more.";
+    return out.str();
+}
+
+std::string Runtime::paletteCommand(const std::string& args) {
+    std::istringstream in(args);
+    std::string target, harmony = "random", seed_text;
+    in >> target >> harmony >> seed_text;
+    if (target.empty()) {
+        return "Usage: palette <effect|layer index> [harmony] [seed]";
+    }
+    if (std::find(Theme::harmonies().begin(), Theme::harmonies().end(), harmony) ==
+        Theme::harmonies().end()) {
+        std::string list;
+        for (const auto& h : Theme::harmonies()) list += ' ' + h;
+        return "Unknown harmony '" + harmony + "'. One of:" + list;
+    }
+
+    // A layer index applies it live; an effect name just prints it.
+    std::optional<std::size_t> layer;
+    std::string effect = target;
+    std::string source;
+    {
+        std::lock_guard<std::mutex> guard(engine_mutex_);
+        source = theme_source_;
+        if (!target.empty() && std::all_of(target.begin(), target.end(), ::isdigit)) {
+            const auto index = static_cast<std::size_t>(std::stoul(target));
+            if (index >= engine_.presetCount()) {
+                return "No layer " + target + " (see `list`).";
+            }
+            layer = index;
+            effect = engine_.presetAt(index).id();
+        }
+    }
+
+    unsigned seed = 0;
+    if (!seed_text.empty()) {
+        try {
+            seed = static_cast<unsigned>(std::stoul(seed_text));
+        } catch (...) {
+            return "The seed must be a number.";
+        }
+    } else {
+        seed = static_cast<unsigned>(std::chrono::steady_clock::now().time_since_epoch().count());
+        seed %= 100000u;
+    }
+
+    const Theme theme = loadThemeOrFallback(source).variation(harmony, seed);
+    const ParameterMap palette = theme.palette(effect);
+    if (palette.empty()) {
+        return "'" + effect + "' has no colours a palette can set.";
+    }
+
+    std::ostringstream out;
+    out << "# " << effect << ", " << harmony << " (seed " << seed
+        << "; the same seed gives the same palette)\n";
+    for (const auto& [key, value] : palette) {
+        if (value.empty() || value.front() != '#') {
+            out << key << " = " << value << '\n';  // a number such as tint_mix
+            continue;
+        }
+        std::vector<std::string> items;
+        std::istringstream list(value);
+        for (std::string item; std::getline(list, item, ',');) items.push_back(item);
+        out << key << " = ";
+        if (items.size() > 1) out << '[';
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            out << (i ? ", " : "") << '"' << items[i] << '"';
+        }
+        if (items.size() > 1) out << ']';
+        out << "    #";
+        for (const auto& item : items) out << ' ' << swatch(color::hex(item));
+        out << '\n';
+    }
+    if (layer) {
+        applyPresetParameters(*layer, palette);
+        out << "Applied to layer " << *layer << " (not saved; `reload` puts it back).";
+    }
+    return out.str();
+}
+
+void Runtime::startThemeWatch() {
+    if (theme_watch_enabled_.exchange(true)) {
+        return;
+    }
+    theme_watch_thread_ = std::thread([this]() {
+        namespace fs = std::filesystem;
+        auto stamp = [](const std::string& path) {
+            std::error_code ec;
+            const auto t = fs::last_write_time(path, ec);
+            return ec ? fs::file_time_type{} : t;
+        };
+        std::string watched;
+        fs::file_time_type seen{};
+        int idle_checks = 0;
+        while (theme_watch_enabled_.load()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+            if (++idle_checks < 4) continue;  // look once a second
+            idle_checks = 0;
+
+            std::string source;
+            bool used = false;
+            {
+                std::lock_guard<std::mutex> guard(engine_mutex_);
+                source = theme_source_;
+                used = theme_used_;
+            }
+            if (!used) {
+                watched.clear();
+                continue;
+            }
+            if (source.empty()) {
+                // Running on the fallback: pick up a theme file that appears
+                // (matugen run for the first time, or installed later).
+                for (const auto& candidate : Theme::candidatePaths()) {
+                    if (fs::exists(candidate)) {
+                        std::cout << "[Theme] Found " << candidate << "; recolouring.\n";
+                        std::cout << reload() << '\n';
+                        break;
+                    }
+                }
+                continue;
+            }
+            if (source != watched) {
+                watched = source;
+                seen = stamp(source);
+                continue;
+            }
+            const auto now = stamp(source);
+            if (now == seen) continue;
+            // matugen writes its templates one after another; let it finish
+            // so a half-written file is never read.
+            std::this_thread::sleep_for(std::chrono::milliseconds(400));
+            if (stamp(source) != now) continue;  // still changing; next round
+            seen = now;
+            std::cout << "[Theme] Wallpaper colours changed; recolouring.\n";
+            std::cout << reload() << '\n';
+        }
+    });
+}
+
+void Runtime::stopThemeWatch() {
+    if (!theme_watch_enabled_.exchange(false)) {
+        return;
+    }
+    if (theme_watch_thread_.joinable()) {
+        theme_watch_thread_.join();
+    }
 }
 
 }  // namespace kb::cfg

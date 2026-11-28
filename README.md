@@ -489,6 +489,63 @@ While you type on a reactive profile the frame rate rises to
 few seconds, so a slow ambient `frame_interval_ms` such as `100` does not make
 reactions choppy. A keypress also wakes the renderer immediately.
 
+### Wallpaper colours
+
+The keyboard can wear your wallpaper's colours. matugen (or pywal) already
+writes them out whenever the wallpaper changes; the daemon reads that file,
+and when it changes the keyboard crossfades to the new colours on its own.
+
+```toml
+[theme]
+  # Optional: found automatically at ~/.config/sinodragon/theme.json,
+  # ~/.local/state/quickshell/user/generated/colors.json,
+  # ~/.cache/matugen/colors.json or ~/.cache/wal/colors.json.
+  source = "~/.local/state/quickshell/user/generated/colors.json"
+
+[[profiles.wallpaper.layers]]
+  type = "liquid_plasma"
+  theme = true              # the best colour combination for this effect
+
+[[profiles.wallpaper.layers]]
+  type = "reactive_ripple"
+  theme = "tertiary"        # the same, led by the wallpaper's other hue
+  blend = "screen"
+
+[[profiles.coding.layers]]
+  type = "smoke"
+  color_high = "@accent3"   # any colour setting can name a theme colour
+```
+
+Material You colours are pastels made for text on a screen; on an LED a pastel
+reads as off-white. So alongside the file's own roles (`@primary`,
+`@tertiary_container`, `@surface`, ...) there are LED versions that keep each
+hue at full saturation:
+
+| Token | What it is |
+| --- | --- |
+| `@accent`, `@accent2`, `@accent3` | Primary, secondary, tertiary, vivid |
+| `@deep`, `@deep3` | Dark, saturated primary / tertiary: gradient bases |
+| `@glow`, `@glow3` | Bright, lightly tinted: highlights, drop heads, sparks |
+| `@bg` | Near-black with a hint of the primary |
+| `@ink` | Black |
+
+`theme = true` gives each effect a combination chosen for how it draws -- a
+dark tinted base, the primary as the body, the tertiary (usually the
+wallpaper's contrasting hue) as the highlight -- and anything the layer sets
+itself still wins. Without a theme file the tokens use a built-in violet
+palette, so a themed config always loads.
+
+```bash
+sinoctl theme                              # the colours and where they came from
+sinoctl palette liquid_plasma              # a fresh palette, ready to paste
+sinoctl palette liquid_plasma triad 42     # a specific harmony and seed
+sinoctl palette 3 complementary            # try one on layer 3, live
+```
+
+`palette` builds colours from the wallpaper's hue with a colour-harmony rule
+-- `wallpaper`, `analogous`, `complementary`, `split`, `triad`, `mono`, or
+`random` -- so every result is related to your wallpaper and to itself.
+
 ### Colour and motion
 
 Palettes (`colors`, smoke's `color_low`/`color_high`, reaction-diffusion's

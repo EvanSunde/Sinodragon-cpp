@@ -116,6 +116,13 @@ struct RuntimeConfig {
 
     ChromaConfig chroma;
 
+    // [theme]: where wallpaper colours came from (empty: the built-in
+    // fallback), whether any layer uses them, and the LED colours derived
+    // from them -- for `sinoctl theme` and for watching the file.
+    std::string theme_source;
+    bool theme_used{false};
+    std::vector<std::pair<std::string, RgbColor>> theme_colors;
+
     UiConfig ui;
 
     // Things the loader accepted but ignored (an unknown blend mode, a title

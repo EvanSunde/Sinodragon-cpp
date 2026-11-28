@@ -136,6 +136,11 @@ public:
     void applyPresetMasks(const std::vector<std::vector<bool>>& masks);
     void applyPresetMask(std::size_t index, const std::vector<bool>& mask);
     void applyPresetParameter(std::size_t index, const std::string& key, const std::string& value);
+
+    // Sets several parameters of one layer at once, crossfading to the
+    // result: how a generated palette is tried on live. Not saved to disk.
+    // False when there is no such layer.
+    bool applyPresetParameters(std::size_t index, const ParameterMap& values);
     void refreshRender();
 
     // --- Shortcut overlay (a modifier is held) ---
@@ -290,6 +295,19 @@ private:
 
     // Config watching.
     std::thread config_watch_thread_;
+
+    // Wallpaper colours ([theme]); guarded by engine_mutex_. The watcher
+    // reloads the config when the theme file changes, so a new wallpaper
+    // recolours the keyboard with a crossfade.
+    std::string theme_source_;
+    bool theme_used_{false};
+    std::vector<std::pair<std::string, RgbColor>> theme_colors_;
+    std::atomic<bool> theme_watch_enabled_{false};
+    std::thread theme_watch_thread_;
+    void startThemeWatch();
+    void stopThemeWatch();
+    [[nodiscard]] std::string themeCommand(const std::string& args);
+    [[nodiscard]] std::string paletteCommand(const std::string& args);
     bool watch_config_on_start_{false};
     std::atomic<bool> config_watch_enabled_{false};
     std::atomic<bool> config_changed_{false};

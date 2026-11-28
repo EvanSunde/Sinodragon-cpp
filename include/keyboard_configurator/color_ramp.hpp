@@ -35,4 +35,22 @@ private:
     std::vector<RgbColor> lut_;
 };
 
+// OKLCH: OKLab as lightness, chroma (colourfulness) and hue angle.
+namespace oklch {
+
+struct Lch {
+    double L{0.0};  // 0 black .. 1 white
+    double C{0.0};  // 0 grey .. ~0.37 most vivid sRGB
+    double h{0.0};  // degrees
+};
+
+[[nodiscard]] Lch fromRgb(RgbColor color);
+
+// The most colourful in-gamut colour at this lightness and hue, scaled by
+// `share` (1 = as vivid as sRGB allows). How a pastel UI colour becomes one
+// that reads as a colour on an LED rather than as off-white.
+[[nodiscard]] RgbColor vivid(double lightness, double hue, double share = 1.0);
+
+}  // namespace oklch
+
 }  // namespace kb::cfg
