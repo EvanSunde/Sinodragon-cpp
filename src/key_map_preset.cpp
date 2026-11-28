@@ -56,6 +56,19 @@ void KeyMapPreset::configure(const ParameterMap& params) {
     }
 }
 
+EffectSchema KeyMapPreset::describe() const {
+    return {
+        "Key map",
+        "utility",
+        "Gives individual keys their own fixed colours (set as \"key.<Label>\" = \"#RRGGBB\") "
+        "over a single background colour.",
+        {
+            schema::color("background", "#000000",
+                          "The colour of every key that has not been given its own colour."),
+        },
+    };
+}
+
 void KeyMapPreset::render(const KeyboardModel& model,
                           double /*time_seconds*/,
                           KeyColorFrame& frame) {

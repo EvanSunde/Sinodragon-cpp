@@ -235,6 +235,21 @@ void ChromaPreset::configure(const ParameterMap& params) {
     resolved_for_ = nullptr;  // Re-resolve with the new overrides.
 }
 
+EffectSchema ChromaPreset::describe() const {
+    return {
+        "Chroma games",
+        "utility",
+        "Shows the lighting that Razer Chroma games and apps send, mapped onto this keyboard.",
+        {
+            schema::choice("fill", {"dominant", "black", "off"}, "dominant",
+                           "What keys the game has no light for show. dominant = the game's "
+                           "most common colour, so solid backgrounds have no holes; black (or "
+                           "off) = dark; or type a colour such as #102030.")
+                .openEnum(),
+        },
+    };
+}
+
 void ChromaPreset::resolve(const KeyboardModel& model) {
     const std::size_t key_count = model.keyCount();
     key_to_cell_.assign(key_count, -1);

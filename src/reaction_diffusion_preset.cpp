@@ -71,6 +71,77 @@ void ReactionDiffusionPreset::configure(const ParameterMap& params) {
     parseClamp("injection_history", injection_history_, 0.05);
 }
 
+EffectSchema ReactionDiffusionPreset::describe() const {
+    return {
+        "Reaction diffusion",
+        "ambient",
+        "A living chemical pattern of spots, worms or mazes that slowly grows and reshapes "
+        "itself, with keypresses seeding new growth.",
+        {
+            schema::real("feed", 0.005, 0.1, 0.001, 0.035,
+                         "How fast fresh material is fed in. With kill near 0.06: around 0.03 "
+                         "gives mazes and worms, 0.035-0.04 dividing spots, 0.05+ coral. Too far "
+                         "out and the pattern dies to a flat colour."),
+            schema::real("kill", 0.03, 0.075, 0.001, 0.065,
+                         "How fast the pattern dies back. Lower (0.05-0.06) = joined-up stripes "
+                         "and labyrinths; higher (0.062-0.066) = separate spots; above about "
+                         "0.07 nothing survives."),
+            schema::real("speed", 0.0, 2.0, 0.05, 1.0,
+                         "How fast the pattern evolves. Higher = faster growth; too high and it "
+                         "breaks up into flickering noise."),
+            schema::real("zoom", 0.25, 4.0, 0.05, 1.0,
+                         "How much of the simulation is squeezed onto the keys. Higher = smaller, "
+                         "repeating features; lower = a close-up with big, soft shapes."),
+            schema::color("color_a", "#000000",
+                          "The colour of empty areas, where no pattern has formed."),
+            schema::color("color_b", "#FFFFFF",
+                          "The colour of the pattern itself (the spots, stripes or mazes)."),
+
+            schema::flag("reactive", true,
+                         "Lets keypresses drop new pattern onto the board at the pressed key, "
+                         "which then grows outward. Also revives a pattern that has died out.")
+                .in("Reactive"),
+            schema::real("injection_amount", 0.0, 2.0, 0.05, 0.8,
+                         "How much pattern each keypress drops in. Higher = a bold, solid blob; "
+                         "lower = a faint seed; 0 = presses do nothing.")
+                .in("Reactive"),
+            schema::real("injection_radius", 0.001, 0.5, 0.005, 0.08,
+                         "Size of the blob a keypress drops, as a fraction of the board. Higher = "
+                         "wider splashes; lower = a pinpoint.")
+                .in("Reactive"),
+            schema::real("injection_decay", 0.01, 30.0, 0.05, 0.6,
+                         "Seconds a keypress keeps feeding pattern into its spot. Higher = each "
+                         "press keeps pumping for longer and leaves a bigger mark.")
+                .in("Reactive"),
+            schema::real("injection_history", 0.05, 10.0, 0.05, 1.5,
+                         "Hard limit, in seconds, on how long a keypress keeps feeding pattern "
+                         "in, whatever the decay says.")
+                .in("Reactive"),
+
+            schema::real("du", 0.01, 0.5, 0.005, 0.16,
+                         "How quickly the background material spreads. Mostly changes the size "
+                         "of features: higher = larger, smoother shapes. Keep it about twice dv.")
+                .in("Advanced"),
+            schema::real("dv", 0.01, 0.5, 0.005, 0.08,
+                         "How quickly the pattern material spreads. Keep it about half of du; "
+                         "moving it closer to du tends to wash the pattern out.")
+                .in("Advanced"),
+            schema::integer("steps", 1, 32, 8,
+                            "Simulation steps per frame. Higher = the pattern develops faster and "
+                            "more smoothly, at the cost of more CPU.")
+                .in("Advanced"),
+            schema::integer("width", 8, 256, 96,
+                            "Width of the hidden simulation grid. Larger = finer, more detailed "
+                            "pattern across the keys, but more CPU.")
+                .in("Advanced"),
+            schema::integer("height", 8, 128, 32,
+                            "Height of the hidden simulation grid. Larger = finer, more detailed "
+                            "pattern across the keys, but more CPU.")
+                .in("Advanced"),
+        },
+    };
+}
+
 void ReactionDiffusionPreset::initGrid() {
     u_.assign(width_ * height_, 1.0);
     v_.assign(width_ * height_, 0.0);

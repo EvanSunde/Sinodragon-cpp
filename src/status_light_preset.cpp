@@ -92,6 +92,56 @@ void StatusLightPreset::configure(const ParameterMap& params) {
     }
 }
 
+EffectSchema StatusLightPreset::describe() const {
+    const std::vector<std::string> styles{"solid", "pulse", "sweep"};
+    return {
+        "Status light",
+        "status",
+        "Lights keys to show a state a script sets, such as a build that is running, passed or "
+        "failed.",
+        {
+            schema::text("signal", "build",
+                         "The name this light listens to. Set it from a script with "
+                         "`sinoctl state build busy` (then ok, warn, fail or off). A state with "
+                         "no colour of its own shows grey, so typos are visible."),
+            schema::keys("keys", "",
+                         "Which keys light up. Empty = the whole board, trimmed by this layer's "
+                         "own keys or zones."),
+            schema::real("ok_timeout", 0.0, 600.0, 1.0, 20.0,
+                         "Seconds an \"ok\" takes to fade away, so a passed build does not stay "
+                         "lit all afternoon. 0 = \"ok\" stays lit until the state changes."),
+            schema::color("color_ok", "#00DC50", "The colour shown for \"ok\".").in("Colours"),
+            schema::choice("style_ok", styles, "solid",
+                           "How \"ok\" moves: solid stays still, pulse breathes in and out, "
+                           "sweep runs a bright band along the keys.")
+                .in("Colours"),
+            schema::color("color_warn", "#F0B400", "The colour shown for \"warn\".")
+                .in("Colours"),
+            schema::choice("style_warn", styles, "pulse",
+                           "How \"warn\" moves: solid stays still, pulse breathes in and out, "
+                           "sweep runs a bright band along the keys.")
+                .in("Colours"),
+            schema::color("color_fail", "#FF1E14", "The colour shown for \"fail\".")
+                .in("Colours"),
+            schema::choice("style_fail", styles, "pulse",
+                           "How \"fail\" moves: solid stays still, pulse breathes in and out, "
+                           "sweep runs a bright band along the keys.")
+                .in("Colours"),
+            schema::color("color_busy", "#FF9600", "The colour shown for \"busy\".")
+                .in("Colours"),
+            schema::choice("style_busy", styles, "sweep",
+                           "How \"busy\" moves: solid stays still, pulse breathes in and out, "
+                           "sweep runs a bright band along the keys.")
+                .in("Colours"),
+            schema::color("color_off", "#000000",
+                          "What the keys show when the state is \"off\" or has never been set, "
+                          "and what the pulses fade down to. Black lets layers underneath show "
+                          "through.")
+                .in("Colours"),
+        },
+    };
+}
+
 StatusLightPreset::Appearance StatusLightPreset::appearanceFor(const std::string& value) const {
     auto it = styles_.find(value);
     if (it != styles_.end()) {

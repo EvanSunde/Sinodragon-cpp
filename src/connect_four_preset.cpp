@@ -41,6 +41,41 @@ void ConnectFourPreset::configure(const ParameterMap& params) {
     colour("color_empty", color_empty_);
 }
 
+EffectSchema ConnectFourPreset::describe() const {
+    return {
+        "Connect Four",
+        "game",
+        "Two-player Connect Four on a centred 7x6 grid: keys 1 to 7 drop a disc into that "
+        "column, players take turns, four in a row in any direction wins, and Enter clears a "
+        "finished board.",
+        {
+            schema::keys("column_keys", "1,2,3,4,5,6,7",
+                         "Seven keys that drop a disc into columns 1 to 7, left to right. A list "
+                         "of fewer than seven is ignored and the number row stays; extras past "
+                         "seven are unused.")
+                .in("Controls"),
+            schema::keys("reset_key", "Enter",
+                         "Clears the board once a game is won or drawn. It does nothing "
+                         "mid-game, so a stray press cannot wipe a match.")
+                .in("Controls"),
+            schema::color("color_one", "#FFC800",
+                          "Player one's discs, turn glow and winning flash.")
+                .in("Colours"),
+            schema::color("color_two", "#FF1E3C",
+                          "Player two's discs, turn glow and winning flash.")
+                .in("Colours"),
+            schema::color("color_empty", "#000014",
+                          "Colour of empty slots and of every key outside the grid. Keep it "
+                          "dark so discs and the turn glow stand out.")
+                .in("Colours"),
+            schema::real("restart_after", 0.5, 60.0, 0.5, 6.0,
+                         "Seconds a finished board stays up, winning line flashing, before it "
+                         "clears by itself. Higher = longer to admire the win.")
+                .in("Advanced"),
+        },
+    };
+}
+
 void ConnectFourPreset::setKeyActivityProvider(KeyActivityProviderPtr provider) {
     input_.attach(std::move(provider));
 }

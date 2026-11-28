@@ -34,6 +34,21 @@ void SnakePreset::configure(const ParameterMap& params)
     }
 }
 
+EffectSchema SnakePreset::describe() const
+{
+    return {
+        "Snake",
+        "game",
+        "Steer a growing snake into the blinking food: the arrow keys steer, the edges wrap round, "
+        "and Enter, Space or Esc restarts after you run into yourself.",
+        {
+            schema::real("step_interval", 0.05, 1.0, 0.01, 0.2,
+                         "Seconds between moves. Lower = the snake moves faster and the game gets "
+                         "harder; 0.2 is five keys a second."),
+        },
+    };
+}
+
 void SnakePreset::setKeyActivityProvider(KeyActivityProviderPtr provider)
 {
     key_activity_provider_ = provider;

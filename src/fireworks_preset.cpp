@@ -61,6 +61,40 @@ void FireworksPreset::configure(const ParameterMap& params) {
     }
 }
 
+EffectSchema FireworksPreset::describe() const {
+    return {
+        "Fireworks",
+        "reactive",
+        "Each keypress launches a shell that rises to the key and bursts into sparks that fall "
+        "and fade.",
+        {
+            schema::flag("launch_from_bottom", true,
+                         "On: a shell climbs up from the bottom row and bursts at the key you "
+                         "pressed. Off: the burst happens at the key straight away."),
+            schema::colors("palette", "#FF503C,#FFC83C,#50FF78,#50B4FF,#DC64FF,#FFFFFF",
+                           "The colours a burst can be. Each shell picks one at random."),
+            schema::color("background", "#000000",
+                          "What keys show when no sparks are on them."),
+            schema::integer("sparks", 1, 64, 14,
+                            "How many sparks each burst throws out. Higher = a fuller, denser "
+                            "starburst."),
+            schema::real("burst_speed", 0.1, 20.0, 0.1, 5.0,
+                         "How fast sparks fly out of a burst, in keys per second. Higher = a wide "
+                         "explosion; lower = a tight puff around the key."),
+            schema::real("spark_life", 0.1, 5.0, 0.1, 1.1,
+                         "Seconds each spark glows before it has faded out. Higher = long, "
+                         "drifting trails of embers."),
+            schema::real("gravity", 0.0, 30.0, 0.5, 9.0,
+                         "How hard sparks are pulled down, in keys per second squared. Higher = "
+                         "sparks droop and drop quickly; 0 = they fly out in a straight ring."),
+            schema::real("launch_speed", 0.1, 30.0, 0.1, 9.0,
+                         "How fast the shell climbs to the key, in keys per second. Higher = "
+                         "near-instant bursts; lower = you watch it rise. Only used when "
+                         "launching from the bottom."),
+        },
+    };
+}
+
 void FireworksPreset::setKeyActivityProvider(KeyActivityProviderPtr provider) {
     input_.attach(std::move(provider));
 }

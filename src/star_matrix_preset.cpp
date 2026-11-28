@@ -52,6 +52,28 @@ void StarMatrixPreset::configure(const ParameterMap& params) {
     }
 }
 
+EffectSchema StarMatrixPreset::describe() const {
+    return {
+        "Star field",
+        "ambient",
+        "Keys softly fade in and out like twinkling stars against a dark background.",
+        {
+            schema::color("star", "#000000",
+                          "The colour a key glows at the peak of its twinkle. Defaults to black, "
+                          "so set it or nothing will show."),
+            schema::color("background", "#000000",
+                          "The colour of keys between twinkles. A very dark tint makes the stars "
+                          "stand out while keeping the board readable."),
+            schema::real("density", 0.0, 1.0, 0.01, 0.15,
+                         "How much of the time each key spends lit. Higher = more stars at once "
+                         "that linger longer; 1 = every key glows and gently pulses."),
+            schema::real("speed", 0.0, 5.0, 0.05, 1.5,
+                         "Twinkles per second for each key. Higher = quick, nervous sparkling; "
+                         "lower = slow, calm fades; 0 freezes the pattern."),
+        },
+    };
+}
+
 std::uint32_t StarMatrixPreset::hash32(std::uint32_t x) {
     x ^= x >> 16;
     x *= 0x7feb352dU;

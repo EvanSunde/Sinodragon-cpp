@@ -83,6 +83,37 @@ void RainbowWavePreset::configure(const ParameterMap& params) {
     }
 }
 
+EffectSchema RainbowWavePreset::describe() const {
+    return {
+        "Rainbow wave",
+        "ambient",
+        "A full-saturation rainbow that cycles continuously along the keys, optionally washed "
+        "towards one colour.",
+        {
+            schema::real("speed", -2.0, 2.0, 0.05, 0.5,
+                         "How many times per second each key runs through the whole rainbow. "
+                         "Higher = faster cycling; negative values send the wave the other way."),
+            schema::real("scale", 0.0, 0.5, 0.01, 0.15,
+                         "How much the colour changes from one key to the next. Higher = narrower "
+                         "bands with several rainbows across the board; 0 = every key the same "
+                         "colour, changing in unison."),
+            schema::real("saturation", 0.0, 1.0, 0.01, 1.0,
+                         "How vivid the colours are. Lower = paler pastels; 0 = plain white."),
+            schema::real("value", 0.0, 1.0, 0.01, 1.0,
+                         "Brightness of the rainbow. Lower = dimmer; 0 = off."),
+            schema::color("tint", "#000000",
+                          "Blends every key towards this colour, giving the rainbow an overall "
+                          "cast. Leave unset for a pure rainbow.")
+                .opt(),
+            schema::real("tint_mix", 0.0, 1.0, 0.01, 0.5,
+                         "How strongly the tint colour takes over. 0 = pure rainbow, 1 = solid "
+                         "tint. Setting this without a tint blends towards black, which simply "
+                         "dims the rainbow.")
+                .opt(),
+        },
+    };
+}
+
 void RainbowWavePreset::render(const KeyboardModel& model,
                                double time_seconds,
                                KeyColorFrame& frame) {

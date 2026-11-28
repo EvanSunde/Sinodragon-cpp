@@ -61,6 +61,48 @@ void FlappyPreset::configure(const ParameterMap& params) {
     colour("color_dead", color_dead_);
 }
 
+EffectSchema FlappyPreset::describe() const {
+    return {
+        "Flappy",
+        "game",
+        "Flappy Bird on the keys: walls scroll in from the right and pressing any key flaps the "
+        "bird up through their gaps; touching a wall, the top row or the bottom row ends the "
+        "run, and any key starts the next one.",
+        {
+            schema::real("gravity", 0.1, 40.0, 0.5, 14.0,
+                         "How hard the bird falls, in keys per second squared. Higher = it drops "
+                         "faster between flaps and needs quicker tapping."),
+            schema::real("flap", 0.5, 15.0, 0.1, 4.5,
+                         "Upward speed one flap gives the bird, in keys per second. Higher = "
+                         "bigger jumps that are easier to overshoot. A minus sign is ignored."),
+            schema::real("scroll", 0.1, 20.0, 0.5, 5.0,
+                         "How fast the walls slide towards the bird, in keys per second. Higher "
+                         "= a faster, harder game."),
+            schema::real("spawn_interval", 0.2, 5.0, 0.1, 1.4,
+                         "Seconds between new walls. Lower = walls come closer together, "
+                         "leaving less time to line up for the next gap."),
+            schema::integer("gap", 1, 5, 3,
+                            "Height of the opening in each wall, in keys. Lower = a tighter gap "
+                            "and a harder game; a six-row board caps it at 5."),
+            schema::color("color_bird", "#FFE63C",
+                          "Colour of the bird, and of the score dots along the top row after a "
+                          "crash.")
+                .in("Colours"),
+            schema::color("color_wall", "#28C85A", "Colour of the walls.").in("Colours"),
+            schema::color("color_dead", "#FF281E",
+                          "Colour the whole board pulses after a crash.")
+                .in("Colours"),
+            schema::color("background", "#00000A",
+                          "Colour of the open sky. Keep it dark so the bird and walls stand out.")
+                .in("Colours"),
+            schema::real("restart_after", 0.2, 30.0, 0.1, 2.5,
+                         "Seconds the crash pulse plays before a new run starts by itself. Any "
+                         "key restarts sooner, once 0.4 seconds have passed.")
+                .in("Advanced"),
+        },
+    };
+}
+
 void FlappyPreset::setKeyActivityProvider(KeyActivityProviderPtr provider) {
     input_.attach(std::move(provider));
 }

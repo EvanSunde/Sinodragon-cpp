@@ -61,6 +61,45 @@ void SimonPreset::configure(const ParameterMap& params) {
     }
 }
 
+EffectSchema SimonPreset::describe() const {
+    return {
+        "Simon",
+        "game",
+        "Simon on the keys: the pads (A, S, D and F unless you change them) flash a sequence, "
+        "you press the same keys in the same order, each correct round adds one more step and a "
+        "mistake starts again from one.",
+        {
+            schema::keys("pads", "A,S,D,F",
+                         "The keys that act as pads; at least two, or the list is ignored. More "
+                         "pads = more to remember and a harder game. Pads not on this keyboard "
+                         "are dropped.")
+                .in("Controls"),
+            schema::real("step_seconds", 0.05, 2.0, 0.05, 0.55,
+                         "How long each pad stays lit while the sequence plays, in seconds. "
+                         "Lower = a quicker playback that is harder to follow."),
+            schema::real("idle_level", 0.0, 1.0, 0.01, 0.12,
+                         "How brightly a resting pad glows in its own colour, from 0 (dark until "
+                         "it flashes) to 1 (full, so flashes no longer stand out). A faint glow "
+                         "shows where the pads are."),
+            schema::colors("pad_colors", "#FF3C3C,#46DCFF,#FFDC3C,#5AFF78,#C86EFF,#FF9632",
+                           "One colour per pad, in the same order as the pad keys. With more "
+                           "pads than colours the list starts again.")
+                .in("Colours"),
+            schema::color("background", "#000000",
+                          "Colour of every key that is not a pad.")
+                .in("Colours"),
+            schema::real("gap_seconds", 0.0, 1.0, 0.01, 0.18,
+                         "Dark pause between flashes, in seconds. Lower = flashes run together, "
+                         "so the same pad twice in a row is harder to spot.")
+                .in("Advanced"),
+            schema::real("result_seconds", 0.1, 5.0, 0.1, 1.2,
+                         "How long the success or mistake flash lasts before the next round, in "
+                         "seconds.")
+                .in("Advanced"),
+        },
+    };
+}
+
 void SimonPreset::setKeyActivityProvider(KeyActivityProviderPtr provider) {
     input_.attach(std::move(provider));
 }

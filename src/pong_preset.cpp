@@ -89,6 +89,64 @@ void PongPreset::configure(const ParameterMap& params) {
     color("color_ai", color_right_);
 }
 
+EffectSchema PongPreset::describe() const {
+    return {
+        "Pong",
+        "game",
+        "Two-player Pong across the keyboard: the left player moves with W/S, the right player "
+        "with Up/Down, and the first to the winning score takes the match (or let the computer "
+        "play the right paddle and play alone).",
+        {
+            schema::real("ball_speed", 0.5, 20.0, 0.5, 6.0,
+                         "How fast the ball crosses the board, in keys per second. Higher = "
+                         "quicker rallies and less time to react."),
+            schema::integer("paddle_height", 1, 6, 2,
+                            "How many keys tall each paddle is. Higher = easier to block the ball; "
+                            "at 6 a paddle covers its whole side and nobody can miss."),
+            schema::integer("win_score", 1, 15, 7,
+                            "Points needed to win the match, after which the winner's colour "
+                            "flashes and the scores reset. Lower = shorter matches; the top row "
+                            "only has room to show 7 points per player."),
+            schema::choice("opponent", {"human", "ai", "cpu", "computer"}, "human",
+                           "Who plays the right paddle. \"human\" is two people on one keyboard; "
+                           "\"ai\", \"cpu\" and \"computer\" all hand it to the computer so you "
+                           "can play alone on W/S."),
+            schema::real("ai_speed", 0.5, 20.0, 0.5, 5.0,
+                         "Top speed of the computer's paddle, in keys per second. Higher = it "
+                         "reaches more balls and is harder to beat. Only used against the "
+                         "computer."),
+            schema::keys("left_up", "W",
+                         "Moves the left paddle one key up, towards the function row, per press.")
+                .in("Controls"),
+            schema::keys("left_down", "S",
+                         "Moves the left paddle one key down, towards the space bar, per press.")
+                .in("Controls"),
+            schema::keys("right_up", "Up",
+                         "Moves the right paddle one key up per press. Ignored when the computer "
+                         "plays the right paddle.")
+                .in("Controls"),
+            schema::keys("right_down", "Down",
+                         "Moves the right paddle one key down per press. Ignored when the "
+                         "computer plays the right paddle.")
+                .in("Controls"),
+            schema::color("color_left", "#00C8FF",
+                          "The left player's paddle, score dots and point flash.")
+                .in("Colours"),
+            schema::color("color_right", "#FF5A3C",
+                          "The right player's paddle, score dots and point flash.")
+                .in("Colours"),
+            schema::color("color_ball", "#FFFFFF",
+                          "Colour of the ball. Pick one that stands out against both paddles "
+                          "and the background.")
+                .in("Colours"),
+            schema::color("background", "#000000",
+                          "Colour of every key the paddles and ball are not on. Dark keeps the "
+                          "ball easy to follow.")
+                .in("Colours"),
+        },
+    };
+}
+
 void PongPreset::setKeyActivityProvider(KeyActivityProviderPtr provider) {
     provider_ = provider;
     input_.attach(std::move(provider));

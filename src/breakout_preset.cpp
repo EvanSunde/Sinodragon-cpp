@@ -72,6 +72,55 @@ void BreakoutPreset::configure(const ParameterMap& params) {
     colour("background", color_background_);
 }
 
+EffectSchema BreakoutPreset::describe() const {
+    return {
+        "Breakout",
+        "game",
+        "Breakout across the keyboard: Left/Right slide the paddle along the bottom row, Space "
+        "launches the ball, and you knock out every brick along the top before your lives run "
+        "out.",
+        {
+            schema::real("ball_speed", 0.5, 20.0, 0.5, 7.0,
+                         "How fast the ball moves, in keys per second. Higher = harder to track "
+                         "and return."),
+            schema::integer("paddle_width", 1, 8, 3,
+                            "How many keys wide the paddle is. Higher = easier to catch the "
+                            "ball."),
+            schema::integer("brick_rows", 1, 4, 2,
+                            "Rows of bricks across the top. Higher = more to clear and a longer "
+                            "game; at most four fit on a six-row board, as the bottom two rows "
+                            "stay clear."),
+            schema::integer("lives", 1, 9, 3,
+                            "Balls you can lose before the game is over. Higher = more "
+                            "forgiving."),
+            schema::keys("left_key", "Left", "Slides the paddle one key left per press.")
+                .in("Controls"),
+            schema::keys("right_key", "Right", "Slides the paddle one key right per press.")
+                .in("Controls"),
+            schema::keys("serve_key", "Space",
+                         "Launches the ball off the paddle, and starts a new game straight away "
+                         "after a win or loss.")
+                .in("Controls"),
+            schema::colors("brick_palette", "#FF4646,#FFAA28,#FFF03C,#5AE678,#5AAAFF",
+                           "Brick colours, one per row from the top. With more rows than "
+                           "colours the list starts again.")
+                .in("Colours"),
+            schema::color("color_paddle", "#50C8FF", "Colour of the paddle.").in("Colours"),
+            schema::color("color_ball", "#FFFFFF",
+                          "Colour of the ball. Pick one that stands out against the bricks.")
+                .in("Colours"),
+            schema::color("background", "#000008",
+                          "Colour of empty space. The win and loss pulses fade from this to "
+                          "green or red.")
+                .in("Colours"),
+            schema::real("restart_after", 0.5, 60.0, 0.5, 4.0,
+                         "Seconds the win or loss pulse plays before a new game starts by "
+                         "itself. The serve key skips the wait.")
+                .in("Advanced"),
+        },
+    };
+}
+
 void BreakoutPreset::setKeyActivityProvider(KeyActivityProviderPtr provider) {
     input_.attach(std::move(provider));
 }

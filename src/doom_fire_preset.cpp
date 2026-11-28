@@ -72,6 +72,38 @@ void DoomFirePreset::configure(const ParameterMap& params) {
     }
 }
 
+EffectSchema DoomFirePreset::describe() const {
+    return {
+        "Doom fire",
+        "ambient",
+        "Retro pixel flames that flicker up from the bottom row of keys, as in the classic "
+        "Doom fire effect.",
+        {
+            schema::real("speed", 0.1, 3.0, 0.05, 1.0,
+                         "How fast the fire runs. Higher = frantic flickering; lower = slow, "
+                         "lazy flames."),
+            schema::real("cooling", 0.0, 0.3, 0.005, 0.05,
+                         "How quickly flames lose heat as they climb. Higher = short flames that "
+                         "die out low down; lower = tall flames that reach the top rows."),
+            schema::real("spark_chance", 0.0, 1.0, 0.01, 0.6,
+                         "How often the bottom row reignites. Higher = a steady, roaring blaze; "
+                         "lower = patchy, sputtering flames with gaps."),
+            schema::real("spark_intensity", 0.0, 1.5, 0.05, 1.0,
+                         "How hot new sparks start. Higher = brighter, whiter flames; lower = a "
+                         "dull red smoulder."),
+            schema::colors("palette",
+                           "#070707,#1A0C02,#330D03,#661103,#A71B04,#D12402,#F24F0F,#F78D26,"
+                           "#F7C35C,#FFF3A1",
+                           "Colours from coldest to hottest. The first is used for burnt-out "
+                           "keys, the last for the hottest flame tips."),
+            schema::real("step_interval", 0.005, 0.2, 0.005, 0.015,
+                         "Seconds between fire updates (before speed is applied). Higher = "
+                         "choppier, slower-moving flames; lower = smoother but more CPU.")
+                .in("Advanced"),
+        },
+    };
+}
+
 void DoomFirePreset::render(const KeyboardModel& model,
                             double time_seconds,
                             KeyColorFrame& frame) {

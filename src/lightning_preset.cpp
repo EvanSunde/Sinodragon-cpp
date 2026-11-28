@@ -68,6 +68,47 @@ void LightningPreset::configure(const ParameterMap& params) {
     colour("background", color_background_);
 }
 
+EffectSchema LightningPreset::describe() const {
+    return {
+        "Lightning",
+        "reactive",
+        "Each keypress cracks a forked lightning bolt out from the key, which flickers and fades.",
+        {
+            schema::real("decay", 0.05, 3.0, 0.05, 0.55,
+                         "Seconds a bolt stays visible. Higher = bolts linger and pile up; lower = "
+                         "sharp, instant flashes."),
+            schema::integer("max_length", 2, 32, 10,
+                            "How far a bolt travels from the key, in keys. Higher = bolts reach "
+                            "right across the board."),
+            schema::real("branch_chance", 0.0, 1.0, 0.01, 0.35,
+                         "How often a bolt splits off a side fork at each step. Higher = bushy, "
+                         "branching bolts; 0 = a single clean streak."),
+            schema::real("flicker", 0.0, 1.0, 0.01, 0.35,
+                         "How much a bolt stutters in brightness as it fades. Higher = a nervous, "
+                         "crackling flash; 0 = a smooth fade."),
+            schema::real("ambient_interval", 0.0, 60.0, 0.5, 0.0,
+                         "Roughly how many seconds between bolts that strike on their own at a "
+                         "random key, so the board is alive while you are not typing. 0 = only "
+                         "keypresses make bolts."),
+            schema::integer("max_bolts", 1, 20, 6,
+                            "How many bolts can be on the board at once. When fast typing goes "
+                            "over this, the oldest bolt disappears early.")
+                .in("Advanced"),
+            schema::color("color_core", "#FFFFFF",
+                          "The colour of the bright main channel of each bolt.")
+                .in("Colours"),
+            schema::color("color_glow", "#78A0FF",
+                          "The tint of the dimmer side forks. The further a fork is from the "
+                          "main channel, the more of this colour it shows.")
+                .in("Colours"),
+            schema::color("background", "#000006",
+                          "What keys show between bolts. Keep it black to let a layer underneath "
+                          "show through with a screen or add blend.")
+                .in("Colours"),
+        },
+    };
+}
+
 void LightningPreset::setKeyActivityProvider(KeyActivityProviderPtr provider) {
     input_.attach(std::move(provider));
 }

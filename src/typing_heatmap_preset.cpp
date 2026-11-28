@@ -75,6 +75,37 @@ void TypingHeatmapPreset::configure(const ParameterMap& params) {
     }
 }
 
+EffectSchema TypingHeatmapPreset::describe() const {
+    return {
+        "Typing heatmap",
+        "reactive",
+        "Keys warm up the more you press them and slowly cool off, so you can see where you "
+        "actually type.",
+        {
+            schema::colors("palette", "#000028,#005AC8,#00DCC8,#DCDC28,#FF5A14,#FFFFFF",
+                           "The colours a key moves through as it heats up, coldest first and "
+                           "hottest last."),
+            schema::color("color_cold", "#000000",
+                          "The colour of keys with no heat at all. Black lets a base layer "
+                          "underneath show through."),
+            schema::real("gain", 0.001, 1.0, 0.001, 0.34,
+                         "How much one keypress warms its key. Higher = a few presses turn a key "
+                         "white-hot; lower = only keys you hammer get hot."),
+            schema::real("half_life", 0.2, 120.0, 0.1, 12.0,
+                         "Seconds for a key to cool most of the way (to about a third). Higher = "
+                         "the map remembers your typing for longer; lower = it shows only the "
+                         "last few seconds."),
+            schema::real("spread", 0.0, 1.0, 0.01, 0.18,
+                         "How much heat leaks into neighbouring keys. Higher = soft glowing "
+                         "patches; 0 = only the exact keys you press light up."),
+            schema::real("ceiling", 0.05, 5.0, 0.05, 1.0,
+                         "How much heat counts as fully hot. Higher = it takes far more typing "
+                         "to reach the hottest colour.")
+                .in("Advanced"),
+        },
+    };
+}
+
 void TypingHeatmapPreset::setKeyActivityProvider(KeyActivityProviderPtr provider) {
     provider_ = std::move(provider);
     last_poll_ = provider_ ? provider_->nowSeconds() : 0.0;

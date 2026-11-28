@@ -92,6 +92,46 @@ void SystemMeterPreset::configure(const ParameterMap& params) {
     color("color_empty", color_empty_);
 }
 
+EffectSchema SystemMeterPreset::describe() const {
+    return {
+        "System meter",
+        "status",
+        "Shows a value such as CPU load or battery level as a bar that fills along a row of keys.",
+        {
+            schema::choice("metric", {"cpu", "memory", "ram", "load", "battery"}, "cpu",
+                           "What the bar measures: CPU use, memory use (\"ram\" is the same), "
+                           "load average per core or battery charge. Any other name shows the "
+                           "value a script sets with `sinoctl metric <name> 0.4` (0 to 1).")
+                .openEnum(),
+            schema::keys("bar_keys", "",
+                         "The keys the bar fills, in order from empty to full, e.g. F1 to F12. "
+                         "Empty = the whole board, trimmed by this layer's own keys or zones."),
+            schema::real("smoothing", 0.0, 0.99, 0.01, 0.25,
+                         "How calmly the bar follows the reading. Higher = slow, steady movement "
+                         "that ignores spikes; 0 = it jumps straight to every new value."),
+            schema::flag("invert", false,
+                         "Fill the bar with what is left instead of what is used, e.g. free "
+                         "memory rather than used memory."),
+            schema::flag("pulse_when_charging", true,
+                         "Battery only: the bar gently breathes while the laptop is charging."),
+            schema::color("color_low", "#00DC5A",
+                          "The colour at the empty end of the bar.")
+                .in("Colours"),
+            schema::color("color_mid", "#F0C800",
+                          "The colour halfway along the bar. The bar blends low to mid to high "
+                          "along its length.")
+                .in("Colours"),
+            schema::color("color_high", "#FF281E",
+                          "The colour at the full end of the bar.")
+                .in("Colours"),
+            schema::color("color_empty", "#000000",
+                          "What unlit keys show. These keys are painted too, so stack several "
+                          "meters with an add blend or each one hides the one below.")
+                .in("Colours"),
+        },
+    };
+}
+
 double SystemMeterPreset::sample() {
     if (!state_) {
         return 0.0;

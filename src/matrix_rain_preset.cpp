@@ -62,6 +62,41 @@ void MatrixRainPreset::configure(const ParameterMap& params) {
     }
 }
 
+EffectSchema MatrixRainPreset::describe() const {
+    return {
+        "Matrix rain",
+        "ambient",
+        "Drops of light with a bright head and fading tail fall down the keyboard, like the "
+        "falling code in The Matrix.",
+        {
+            schema::choice("direction", {"down", "right"}, "down",
+                           "Which way the drops travel. Down falls from the top row to the "
+                           "bottom; right runs them along the rows like a ticker, which suits a "
+                           "wide keyboard."),
+            schema::real("speed", 0.5, 20.0, 0.5, 6.0,
+                         "How fast drops travel, in keys per second. Higher = rushing rain; "
+                         "lower = a slow trickle."),
+            schema::real("speed_variance", 0.0, 1.0, 0.05, 0.5,
+                         "How much drops differ in speed. 0 = every drop falls in step; higher = "
+                         "a mix of fast and slow drops."),
+            schema::real("density", 0.0, 1.0, 0.01, 0.6,
+                         "How much of the board is raining at once. Higher = heavy rain with "
+                         "short gaps; lower = the odd drop here and there."),
+            schema::real("tail", 1.0, 10.0, 0.5, 3.0,
+                         "Length of the fading trail behind each drop, in keys. Higher = long "
+                         "streaks; 1 = short blips."),
+            schema::color("color_head", "#C8FFC8",
+                          "The colour of the leading key of each drop. Usually the brightest, "
+                          "palest shade."),
+            schema::color("color_tail", "#00FF46",
+                          "The colour of the trail, which fades into the background towards its "
+                          "end."),
+            schema::color("background", "#000800",
+                          "The colour of keys with no drop on them."),
+        },
+    };
+}
+
 void MatrixRainPreset::ensureLanes(const KeyboardModel& model) {
     if (lanes_built_ && board_.width() > 0) {
         return;

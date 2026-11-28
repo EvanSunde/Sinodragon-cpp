@@ -51,6 +51,50 @@ void PomodoroPreset::configure(const ParameterMap& params) {
     colour("color_paused", color_paused_);
 }
 
+EffectSchema PomodoroPreset::describe() const {
+    return {
+        "Pomodoro timer",
+        "utility",
+        "A work and break timer: a bar of keys drains as time runs down and flashes when it is "
+        "time to switch.",
+        {
+            schema::keys("bar_keys", "",
+                         "The keys the countdown bar uses, in order; it drains from the last "
+                         "key back towards the first. Empty = the whole board, trimmed by this "
+                         "layer's own keys or zones. Control it with `sinoctl pomodoro start` "
+                         "(also pause, reset, skip)."),
+            schema::real("work_minutes", 0.1, 120.0, 0.1, 25.0,
+                         "Length of a work session, in minutes."),
+            schema::real("short_break_minutes", 0.1, 60.0, 0.1, 5.0,
+                         "Length of the break after most work sessions, in minutes."),
+            schema::real("long_break_minutes", 0.1, 90.0, 0.1, 15.0,
+                         "Length of the longer break you get every few sessions, in minutes."),
+            schema::integer("rounds_before_long_break", 1, 12, 4,
+                            "How many work sessions come before a long break instead of a "
+                            "short one."),
+            schema::real("flash_seconds", 0.0, 60.0, 0.5, 6.0,
+                         "Seconds the bar flashes when a session ends. The next one then waits "
+                         "until you start it. 0 = no flash."),
+            schema::color("color_work", "#FF4628",
+                          "The bar's colour while you are working.")
+                .in("Colours"),
+            schema::color("color_short_break", "#28C8FF",
+                          "The bar's colour during a short break.")
+                .in("Colours"),
+            schema::color("color_long_break", "#50FF8C",
+                          "The bar's colour during a long break.")
+                .in("Colours"),
+            schema::color("color_spent", "#000000",
+                          "What keys show once their share of the time has run out.")
+                .in("Colours"),
+            schema::color("color_paused", "#787878",
+                          "Tints the bar while the timer is paused or waiting to start, so you "
+                          "can tell it is not counting down.")
+                .in("Colours"),
+        },
+    };
+}
+
 double PomodoroPreset::phaseLength() const {
     switch (phase_) {
         case Phase::ShortBreak: return short_break_minutes_ * 60.0;

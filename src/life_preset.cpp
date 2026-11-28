@@ -56,6 +56,35 @@ void LifePreset::configure(const ParameterMap& params) {
     color("background", color_background_);
 }
 
+EffectSchema LifePreset::describe() const {
+    return {
+        "Game of Life",
+        "game",
+        "Conway's Game of Life on the keys: cells are born and die by themselves, pressing any "
+        "key toggles the cell under it, and the board reseeds when it dies out or freezes.",
+        {
+            schema::real("step_interval", 0.02, 2.0, 0.01, 0.25,
+                         "Seconds per generation. Lower = patterns evolve faster and flicker "
+                         "more; higher = slower and easier to follow."),
+            schema::real("density", 0.0, 1.0, 0.01, 0.28,
+                         "Share of keys alive each time the board is seeded, from 0 (none) to 1 "
+                         "(all). Around 0.25 to 0.35 gives the liveliest patterns; much lower or "
+                         "higher dies out fast and reseeds."),
+            schema::color("color_alive", "#50FF78",
+                          "Colour of a cell that has lived a few generations. New cells fade "
+                          "into it over about three steps.")
+                .in("Colours"),
+            schema::color("color_new", "#FFFFFF",
+                          "Colour a cell flashes when it is born or you toggle it. Brighter than "
+                          "the alive colour = the movement of patterns is easier to see.")
+                .in("Colours"),
+            schema::color("background", "#000804",
+                          "Colour of dead cells, which is most of the board.")
+                .in("Colours"),
+        },
+    };
+}
+
 void LifePreset::setKeyActivityProvider(KeyActivityProviderPtr provider) {
     input_.attach(std::move(provider));
 }

@@ -52,6 +52,48 @@ void ReactionPreset::configure(const ParameterMap& params) {
     }
 }
 
+EffectSchema ReactionPreset::describe() const {
+    return {
+        "Reaction test",
+        "game",
+        "A reaction-time test: after a random wait one key lights up and you press that key as "
+        "fast as you can; your time shows as a green-to-red bar, and pressing any key before "
+        "the light is a false start.",
+        {
+            schema::real("min_wait", 0.1, 10.0, 0.1, 1.5,
+                         "Shortest random wait before the key lights, in seconds."),
+            schema::real("max_wait", 0.2, 15.0, 0.1, 5.0,
+                         "Longest random wait before the key lights, in seconds. A wider spread "
+                         "from the shortest wait = the light is harder to anticipate. If set "
+                         "below the shortest wait, the two swap."),
+            schema::real("slow_seconds", 0.05, 2.0, 0.05, 0.6,
+                         "The reaction time, in seconds, that fills the whole bar in the slow "
+                         "colour. Lower = a stricter scale where only very quick presses look "
+                         "green."),
+            schema::color("color_target", "#50FF78", "Colour of the key to hit.").in("Colours"),
+            schema::color("color_fast", "#3CFF5A",
+                          "Bar colour for a very quick press; it also tints the dim best-time "
+                          "bar.")
+                .in("Colours"),
+            schema::color("color_slow", "#FF5028",
+                          "Bar colour for a press at or past the slow time. Times in between "
+                          "blend from the fast colour to this.")
+                .in("Colours"),
+            schema::color("color_false_start", "#FF281E",
+                          "Colour the whole board pulses when you press too early.")
+                .in("Colours"),
+            schema::color("background", "#000008",
+                          "Colour of every unlit key while you wait. Keep it dark so the target "
+                          "is unmistakable.")
+                .in("Colours"),
+            schema::real("result_seconds", 0.2, 10.0, 0.1, 2.5,
+                         "How long your time, or the false-start flash, stays up before the next "
+                         "round, in seconds.")
+                .in("Advanced"),
+        },
+    };
+}
+
 void ReactionPreset::setKeyActivityProvider(KeyActivityProviderPtr provider) {
     input_.attach(std::move(provider));
 }

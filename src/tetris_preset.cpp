@@ -79,6 +79,30 @@ void TetrisPreset::configure(const ParameterMap& params) {
     }
 }
 
+EffectSchema TetrisPreset::describe() const {
+    return {
+        "Tetris",
+        "game",
+        "Tetris on its side: pieces drift in from the right, Up/Down (or W/S) move them across, "
+        "Space, Right or D rotates, Left or A drops, a full column clears, and Enter or Space "
+        "starts again once the stack reaches the right edge.",
+        {
+            schema::real("step_interval", 0.05, 2.0, 0.01, 0.45,
+                         "Seconds for a piece to drift one key to the left. Lower = pieces arrive "
+                         "faster and the game gets harder."),
+            schema::colors("palette", "#00F0F0,#F0F000,#A000F0,#F0A000,#0000F0,#00F000,#F00000",
+                           "Colours of the seven shapes, in the order I, O, T, L, J, S, Z. With "
+                           "fewer colours the shapes share them in turn; extras past seven are "
+                           "unused.")
+                .in("Colours"),
+            schema::color("background", "#000000",
+                          "Colour of empty cells behind the stack. Keep it dark so the pieces "
+                          "stand out; the game-over pulse fades from this to red.")
+                .in("Colours"),
+        },
+    };
+}
+
 void TetrisPreset::setKeyActivityProvider(KeyActivityProviderPtr provider) {
     input_.attach(std::move(provider));
 }

@@ -22,6 +22,7 @@ public:
     std::string id() const override { return "status_light"; }
 
     void configure(const ParameterMap& params) override;
+    [[nodiscard]] EffectSchema describe() const override;
     void render(const KeyboardModel& model, double time_seconds, KeyColorFrame& frame) override;
     [[nodiscard]] bool isAnimated() const noexcept override { return true; }
     void setSystemState(SystemStatePtr state) override { state_ = std::move(state); }

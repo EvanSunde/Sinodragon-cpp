@@ -65,6 +65,39 @@ void ReactiveRipplePreset::configure(const ParameterMap& params) {
     }
 }
 
+EffectSchema ReactiveRipplePreset::describe() const {
+    return {
+        "Ripples",
+        "reactive",
+        "Every keypress sends a ring of light spreading out across the board from the key you hit.",
+        {
+            schema::color("color", "#00AAFF",
+                          "The colour of the rings. Overlapping rings add together, so busy typing "
+                          "gets brighter."),
+            schema::color("base_color", "#000000",
+                          "The background the rings travel over while nothing is happening. Black "
+                          "lets the layers underneath show through with an additive blend."),
+            schema::real("wave_speed", 0.1, 8.0, 0.1, 2.0,
+                         "How fast each ring spreads, in board-widths per second. Higher = rings "
+                         "race across the keyboard; lower = slow, lingering swells."),
+            schema::real("decay_time", 0.05, 5.0, 0.05, 1.2,
+                         "Seconds a ring takes to fade. Higher = rings stay bright and reach "
+                         "further; lower = short flicks that die near the key."),
+            schema::real("thickness", 0.01, 0.5, 0.01, 0.12,
+                         "How wide the ring of light is, as a fraction of the board. Higher = fat, "
+                         "soft bands; lower = thin, crisp rings that can slip between keys."),
+            schema::real("intensity", 0.0, 3.0, 0.05, 1.0,
+                         "Brightness of each ring. Above 1 the colour saturates towards full "
+                         "strength sooner; 0 hides the rings."),
+            schema::real("history", 0.1, 10.0, 0.1, 2.5,
+                         "Seconds a keypress keeps drawing its ring. A ring is cut off when this "
+                         "runs out, so keep it longer than the fade time to avoid rings vanishing "
+                         "abruptly.")
+                .in("Advanced"),
+        },
+    };
+}
+
 void ReactiveRipplePreset::setKeyActivityProvider(KeyActivityProviderPtr provider) {
     provider_ = std::move(provider);
 }

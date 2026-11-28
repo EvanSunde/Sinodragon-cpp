@@ -3,6 +3,7 @@
 #include <string>
 
 #include "keyboard_configurator/chroma_state.hpp"
+#include "keyboard_configurator/effect_schema.hpp"
 #include "keyboard_configurator/key_activity.hpp"
 #include "keyboard_configurator/key_color_frame.hpp"
 #include "keyboard_configurator/keyboard_model.hpp"
@@ -17,6 +18,11 @@ public:
 
     virtual std::string id() const = 0;
     virtual void configure(const ParameterMap& params) { (void)params; }
+
+    // Name, category, one-line description and every setting configure()
+    // reads, with its range, default and a plain-language explanation. The
+    // configurator UI is generated from this.
+    [[nodiscard]] virtual EffectSchema describe() const { return {}; }
     virtual void render(const KeyboardModel& model,
                         double time_seconds,
                         KeyColorFrame& frame) = 0;

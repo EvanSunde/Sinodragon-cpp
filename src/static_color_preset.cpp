@@ -46,6 +46,19 @@ void StaticColorPreset::configure(const ParameterMap& params) {
     }
 }
 
+EffectSchema StaticColorPreset::describe() const {
+    return {
+        "Static colour",
+        "ambient",
+        "One solid colour. The building block for backgrounds and highlighted keys.",
+        {
+            schema::color("color", "#000000",
+                          "The colour every key this layer covers shows. Dark colours make a calm "
+                          "base for brighter layers on top."),
+        },
+    };
+}
+
 void StaticColorPreset::render(const KeyboardModel& model,
                                double /*time_seconds*/,
                                KeyColorFrame& frame) {

@@ -10,6 +10,7 @@ class SmokePreset : public LightingPreset {
 public:
     std::string id() const override;
     void configure(const ParameterMap& params) override;
+    [[nodiscard]] EffectSchema describe() const override;
     void render(const KeyboardModel& model,
                 double time_seconds,
                 KeyColorFrame& frame) override;

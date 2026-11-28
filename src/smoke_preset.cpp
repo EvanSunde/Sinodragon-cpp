@@ -136,6 +136,80 @@ void SmokePreset::configure(const ParameterMap& params) {
     }
 }
 
+EffectSchema SmokePreset::describe() const {
+    return {
+        "Smoke",
+        "ambient",
+        "Wisps of smoke or cloud that billow, twist and drift across the board, optionally "
+        "swirling away from the keys you press.",
+        {
+            schema::real("speed", 0.0, 2.0, 0.01, 0.2,
+                         "How fast the smoke churns and changes shape. Higher = restless, "
+                         "boiling smoke; lower = lazy curls; 0 = still (drift still moves it)."),
+            schema::real("scale", 0.2, 8.0, 0.1, 2.0,
+                         "Size of the wisps. Higher = many small, tight wisps; lower = large, "
+                         "soft clouds."),
+            schema::real("drift_x", -2.0, 2.0, 0.05, 0.0,
+                         "Sideways wind that carries the whole pattern along. Positive drifts "
+                         "it left, negative right; further from 0 = stronger wind."),
+            schema::real("drift_y", -2.0, 2.0, 0.05, 0.0,
+                         "Vertical wind that carries the whole pattern along. Positive makes the "
+                         "smoke rise, negative makes it sink."),
+            schema::real("contrast", 0.0, 4.0, 0.05, 1.0,
+                         "Higher = crisp, sharply separated wisps with more dark gaps; lower = "
+                         "a flat, even haze."),
+            schema::color("color_low", "#000000",
+                          "The colour of clear air between the wisps."),
+            schema::color("color_high", "#FFB450",
+                          "The colour of the thickest smoke."),
+            schema::integer("octaves", 1, 8, 4,
+                            "Layers of finer detail stacked on the main shapes. Higher = ragged, "
+                            "detailed edges; 1 = smooth blobs. Each layer costs a little CPU."),
+            schema::real("persistence", 0.0, 1.0, 0.05, 0.5,
+                         "How strong the fine detail is compared with the big shapes. Higher = "
+                         "grainy, crackly smoke; lower = soft and smooth."),
+
+            schema::flag("reactive", false,
+                         "Makes keypresses push the smoke around the pressed key. The other "
+                         "reactive settings do nothing while this is off.")
+                .in("Reactive"),
+            schema::real("reactive_displacement", 0.0, 2.0, 0.01, 0.35,
+                         "How far a keypress moves the smoke. Higher = a big swirl around the "
+                         "key; 0 = no reaction.")
+                .in("Reactive"),
+            schema::real("reactive_intensity", 0.0, 3.0, 0.05, 1.0,
+                         "Overall strength of each keypress. Multiplies the displacement, so "
+                         "higher = stronger gusts.")
+                .in("Reactive"),
+            schema::real("reactive_spread", 0.005, 0.5, 0.005, 0.18,
+                         "How wide each gust reaches, as a fraction of the board. Higher = many "
+                         "keys move; lower = only the pressed key's neighbours.")
+                .in("Reactive"),
+            schema::real("reactive_decay", 0.01, 3.0, 0.01, 0.45,
+                         "Seconds for a gust to settle. Higher = the smoke stays disturbed for "
+                         "longer; lower = quick puffs.")
+                .in("Reactive"),
+            schema::real("reactive_history", 0.05, 5.0, 0.05, 1.2,
+                         "How many seconds of recent keypresses still count. Longer lets fast "
+                         "typing pile up into a bigger disturbance.")
+                .in("Reactive"),
+            schema::real("reactive_push_duration", 0.0, 2.0, 0.05, 0.2,
+                         "Seconds after which a keypress stops moving the smoke at all, fading "
+                         "out evenly over that time. 0 = no cut-off, only the decay applies.")
+                .in("Reactive"),
+            schema::flag("reactive_push", false,
+                         "Flips the direction of the gust. Off = the smoke puffs outward from the "
+                         "key; on = it is sucked in towards the key.")
+                .in("Reactive"),
+
+            schema::real("lacunarity", 1.0, 4.0, 0.1, 2.0,
+                         "How much finer each detail layer is than the one before. Higher = "
+                         "detail that is busier and grittier; near 1 = layers blur together.")
+                .in("Advanced"),
+        },
+    };
+}
+
 void SmokePreset::buildCoords(const KeyboardModel& model) {
     const auto& layout = model.layout();
     std::size_t total = model.keyCount();

@@ -129,6 +129,90 @@ void LiquidPlasmaPreset::configure(const ParameterMap& params) {
     }
 }
 
+EffectSchema LiquidPlasmaPreset::describe() const {
+    return {
+        "Liquid plasma",
+        "ambient",
+        "Smooth, flowing blobs of colour that swirl across the board like a lava lamp, "
+        "optionally rippling around the keys you press.",
+        {
+            schema::real("speed", 0.0, 3.0, 0.05, 0.6,
+                         "How fast the liquid flows. Higher = lively churning; lower = slow, "
+                         "drifting swells; 0 freezes it."),
+            schema::real("scale", 0.1, 10.0, 0.1, 2.5,
+                         "Size of the blobs. Higher = smaller, busier blobs; lower = big, slow "
+                         "swells of colour."),
+            schema::integer("wave_complexity", 1, 10, 4,
+                            "How many overlapping waves make up the pattern. Higher = more "
+                            "intricate, turbulent shapes; lower = simple, regular bands."),
+            schema::colors("colors", "",
+                           "The colours the liquid flows through, in order (up to 10). Leave "
+                           "unset for a full rainbow instead.")
+                .opt(),
+            schema::choice("mix_mode", {"linear", "nearest"}, "linear",
+                           "How neighbouring palette colours meet. Linear blends them smoothly; "
+                           "nearest gives hard-edged bands of solid colour."),
+            schema::real("saturation", 0.0, 1.0, 0.01, 0.9,
+                         "Only for the rainbow (no colours set): how vivid it is. Lower = paler "
+                         "pastels."),
+            schema::real("value", 0.0, 1.0, 0.01, 1.0,
+                         "Only for the rainbow (no colours set): its brightness. Lower = dimmer."),
+
+            schema::flag("reactive", false,
+                         "Makes keypresses disturb the liquid around the pressed key. The other "
+                         "reactive settings do nothing while this is off.")
+                .in("Reactive"),
+            schema::real("reactive_intensity", 0.0, 3.0, 0.05, 1.0,
+                         "Overall strength of the disturbance from each keypress. Higher = "
+                         "bigger, more obvious splashes; 0 = none.")
+                .in("Reactive"),
+            schema::real("reactive_displacement", 0.0, 2.0, 0.01, 0.18,
+                         "How far a keypress bends the pattern around the key. Higher = the "
+                         "liquid visibly bulges or warps; 0 = no bending.")
+                .in("Reactive"),
+            schema::real("reactive_phase_shift", 0.0, 5.0, 0.05, 1.0,
+                         "How far a keypress pushes the nearby colours through the palette, "
+                         "making them flash to different shades. 0 = presses only bend the "
+                         "pattern.")
+                .in("Reactive"),
+            schema::real("reactive_spread", 0.005, 0.5, 0.005, 0.12,
+                         "How wide each splash reaches, as a fraction of the board. Higher = "
+                         "broad waves that move many keys; lower = a tight spot on the key.")
+                .in("Reactive"),
+            schema::real("reactive_decay", 0.01, 3.0, 0.01, 0.35,
+                         "Seconds for a splash to die away. Higher = lingering disturbances; "
+                         "lower = quick flicks.")
+                .in("Reactive"),
+            schema::real("reactive_history", 0.05, 5.0, 0.05, 1.2,
+                         "How many seconds of recent keypresses still count. Longer lets fast "
+                         "typing build up into a bigger disturbance.")
+                .in("Reactive"),
+            schema::real("reactive_push_duration", 0.0, 2.0, 0.05, 0.2,
+                         "Seconds after which a keypress stops having any effect at all, "
+                         "fading out evenly over that time. 0 = no cut-off, only the decay "
+                         "applies.")
+                .in("Reactive"),
+            schema::flag("reactive_push", false,
+                         "Flips the direction of the disturbance. Off = the pattern swells "
+                         "outward from the key like a bubble; on = it is drawn in towards the "
+                         "key.")
+                .in("Reactive"),
+            schema::flag("reactive_ripple", false,
+                         "Turns each splash into rings that spread out from the key, like a "
+                         "pebble dropped in water.")
+                .in("Reactive"),
+            schema::flag("reactive_splash", false,
+                         "Lets each splash drift away with the flow instead of staying on the "
+                         "key; faster liquid carries it further.")
+                .in("Reactive"),
+            schema::real("reactive_turbulence", 0.0, 2.0, 0.05, 0.0,
+                         "Roughens the shape of each splash so it is less perfectly round. A "
+                         "subtle effect; 0 = smooth.")
+                .in("Reactive"),
+        },
+    };
+}
+
 void LiquidPlasmaPreset::buildCoords(const KeyboardModel& model) {
     const auto& layout = model.layout();
     std::size_t total = model.keyCount();

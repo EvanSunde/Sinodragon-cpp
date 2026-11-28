@@ -85,6 +85,66 @@ void SpaceColonizationPreset::configure(const ParameterMap& params)
     reset();
 }
 
+EffectSchema SpaceColonizationPreset::describe() const
+{
+    return {
+        "Growing vines",
+        "reactive",
+        "Your first keypress plants a glowing root; each key you press next becomes a target the "
+        "vine branches out to reach, and paths that get there glow brighter.",
+        {
+            schema::flag("reactive", true,
+                         "Lets keypresses plant and steer the vine. The effect only grows from "
+                         "keypresses, so turning this off leaves the board dark."),
+            schema::real("influence_dist", 0.02, 1.0, 0.01, 0.15,
+                         "How far away a pressed key can be and still pull the vine towards it, "
+                         "as a fraction of the board (0.05 is about one key). Higher = the vine "
+                         "reaches across the board; lower = far-off presses are ignored."),
+            schema::real("kill_dist", 0.005, 0.1, 0.005, 0.02,
+                         "How close a branch must get to a pressed key to count as arriving, "
+                         "which makes the whole path back to the root flare up. Higher = paths "
+                         "connect sooner; keep it larger than segment_len."),
+            schema::real("segment_len", 0.005, 0.1, 0.005, 0.015,
+                         "How far a branch grows each step. Higher = fast, jagged, straight "
+                         "growth; lower = slow, smooth, curving vines."),
+            schema::real("growth_interval", 0.01, 0.5, 0.01, 0.05,
+                         "Seconds between growth steps. Lower = the vine races out; higher = it "
+                         "creeps."),
+            schema::real("lifespan", 0.0, 20.0, 0.5, 2.0,
+                         "Seconds a branch stays fully lit after it grows or a path through it "
+                         "reaches a key. Higher = a lasting web; lower = vines vanish soon "
+                         "after growing."),
+            schema::real("fade_time", 0.0, 10.0, 0.1, 1.0,
+                         "Seconds a branch takes to fade out once its lifespan is over. Higher = "
+                         "slow, ghostly fades; 0 = it vanishes at once."),
+            schema::color("color_root", "#FF3232",
+                          "The colour near where the vine was planted."),
+            schema::color("color_tip", "#FFC8C8",
+                          "The colour the vine shades into as it grows further from its root."),
+
+            schema::integer("attractors", 0, 2000, 500,
+                            "Not used at the moment: targets only come from keypresses. "
+                            "Changing it has no visible effect.")
+                .in("Advanced"),
+            schema::real("thickness", 0.0, 0.2, 0.005, 0.03,
+                         "Not used at the moment: the glow width depends on how often a path "
+                         "has been reinforced. Changing it has no visible effect.")
+                .in("Advanced"),
+            schema::real("thickness_decay", 0.5, 1.0, 0.01, 0.98,
+                         "Not used at the moment. Changing it has no visible effect.")
+                .in("Advanced"),
+            schema::real("trigger_proximity", 0.0, 0.1, 0.005, 0.01,
+                         "Not used at the moment. Changing it has no visible effect.")
+                .in("Advanced"),
+            schema::choice("interaction_mode", {"root", "food"}, "root",
+                           "Not used at the moment: the first keypress always plants the root "
+                           "and later ones are targets. Changing it has no visible effect.")
+                .openEnum()
+                .in("Advanced"),
+        },
+    };
+}
+
 void SpaceColonizationPreset::reset()
 {
     attractors_.clear();
