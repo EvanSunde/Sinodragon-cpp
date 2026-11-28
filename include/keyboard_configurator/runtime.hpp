@@ -4,6 +4,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -14,6 +15,7 @@
 #include "keyboard_configurator/chroma_state.hpp"
 #include "keyboard_configurator/config_loader.hpp"
 #include "keyboard_configurator/effect_engine.hpp"
+#include "keyboard_configurator/json.hpp"
 #include "keyboard_configurator/key_activity.hpp"
 #include "keyboard_configurator/keyboard_model.hpp"
 #include "keyboard_configurator/system_state.hpp"
@@ -48,6 +50,43 @@ public:
     // lights up immediately instead of waiting for the first window event.
     void start();
     void stop();
+
+    // --- Configurator (web UI) support ---
+    // A window the compositor reported as focused, for "recently used apps".
+    struct SeenWindow {
+        std::string window_class;
+        std::string title;
+        double last_seen{0};  // unix seconds
+        unsigned count{0};
+    };
+    [[nodiscard]] std::vector<SeenWindow> recentWindows() const;
+
+    // Status for the UI: device, profile and why it is showing, focused
+    // window, brightness, game, pomodoro, chroma, config files.
+    [[nodiscard]] json::Value statusJson() const;
+
+    // Live edit: show `layers` (the configurator's JSON for one profile) on
+    // the keyboard in place of the window-driven profile, until cleared. A
+    // running game or Chroma app still wins. Changing only settings
+    // reconfigures the running effects instead of restarting them, so a
+    // slider drag does not reset a simulation. Returns an error, or empty.
+    std::string setLiveProfile(const std::string& name, const json::Value& layers,
+                               const json::Value& zones);
+    void clearLiveProfile();
+
+    // The last frame composed for the keyboard, before master brightness, and
+    // a counter that changes whenever a new one is composed.
+    std::uint64_t latestFrame(std::vector<RgbColor>& out) const;
+    [[nodiscard]] std::uint64_t frameSeq() const noexcept { return frame_seq_.load(); }
+
+    // The URL `sinoctl ui` opens; set by the web server once it is listening.
+    void setUiUrl(std::string url);
+
+    [[nodiscard]] std::vector<std::string> configWarnings() const;
+    [[nodiscard]] int frameIntervalMs() const noexcept { return frame_interval_ms_.load(); }
+    [[nodiscard]] int brightness() const noexcept { return brightness_.load(); }
+    [[nodiscard]] std::string transportId() const;
+    [[nodiscard]] bool deviceConnected() const;
 
     // Pushes a single all-black frame. Used on shutdown so the keyboard does not
     // keep displaying whatever was on it when the daemon died.
@@ -153,6 +192,7 @@ private:
     std::string cmdComplete(const std::string& args);
     std::string cmdPomodoro(const std::string& args);
     std::string cmdChroma(const std::string& args);
+    std::string cmdUi();
     std::string describeChroma();
     std::string listGames();
 
@@ -197,6 +237,20 @@ private:
 
     std::string config_path_;
     std::vector<ParameterMap> preset_parameters_;
+    std::vector<std::string> config_warnings_;
+
+    // Configurator state, under engine_mutex_.
+    std::map<std::string, SeenWindow> seen_windows_;
+    std::string focused_class_;
+    std::string focused_title_;
+    std::string profile_reason_;
+    std::string ui_url_;
+    std::unique_ptr<EffectEngine> live_engine_;
+    std::string live_profile_;
+    json::Value live_layers_;
+    std::vector<ParameterMap> live_params_;
+    std::vector<RgbColor> last_frame_;
+    std::atomic<std::uint64_t> frame_seq_{0};
     std::optional<HyprConfig> hypr_;
 
     mutable std::mutex engine_mutex_;

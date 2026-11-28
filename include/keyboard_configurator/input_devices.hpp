@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <functional>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -42,6 +43,10 @@ public:
 
     [[nodiscard]] std::size_t size() const noexcept { return devices_.size(); }
 
+    // "Name (/dev/input/eventN)" for every open device. Unlike the rest of
+    // this class it is safe from any thread, for the configurator's status bar.
+    [[nodiscard]] std::vector<std::string> describe() const;
+
     void closeAll();
 
 private:
@@ -56,6 +61,9 @@ private:
     std::string tag_;
     std::string purpose_;
     std::vector<Device> devices_;
+    void publish();
+    mutable std::mutex published_mutex_;
+    std::vector<std::string> published_;
     std::chrono::steady_clock::time_point next_scan_{};
     bool warned_denied_{false};
     bool warned_missing_dir_{false};

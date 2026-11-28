@@ -179,16 +179,19 @@ int parseModifierMask(const std::string& key) {
 
 ConfigLoader::ConfigLoader(const PresetRegistry& registry) : registry_(registry) {}
 
-RuntimeConfig ConfigLoader::loadFromFile(const std::string& path) const {
+RuntimeConfig ConfigLoader::loadFromFile(const std::string& path,
+                                         const configmodel::FileOverrides& overrides) const {
     const auto file_path = std::filesystem::absolute(path);
     const auto root_dir = file_path.parent_path();
 
-    toml::table tbl;
-    try {
-        tbl = toml::parse_file(path);
-    } catch (const toml::parse_error& err) {
-        throw std::runtime_error("TOML Parse Error: " + std::string(err.description()));
-    }
+    // config.toml with profiles.d merged over it. Parse errors name the file,
+    // line and column.
+    const toml::table tbl = *configmodel::loadMerged(path, overrides);
+    std::vector<std::string> warnings;
+    auto warn = [&warnings](const std::string& message) {
+        std::cerr << "Warning: " << message << '\n';
+        warnings.push_back(message);
+    };
 
     auto device = tbl["device"];
     if (!device) throw std::runtime_error("Missing [device] section");
@@ -260,8 +263,7 @@ RuntimeConfig ConfigLoader::loadFromFile(const std::string& path) const {
         cc.listen = (*chroma)["enabled"].value_or(true);
         cc.mode = (*chroma)["mode"].value_or(std::string{"auto"});
         if (cc.mode != "auto" && cc.mode != "layer" && cc.mode != "off") {
-            std::cerr << "Warning: [chroma] mode '" << cc.mode
-                      << "' is not auto, layer or off; using auto.\n";
+            warn("[chroma] mode '" + cc.mode + "' is not auto, layer or off; using auto.");
             cc.mode = "auto";
         }
         const int port = (*chroma)["port"].value_or(54235);
@@ -295,10 +297,14 @@ RuntimeConfig ConfigLoader::loadFromFile(const std::string& path) const {
         }
         auto preset = registry_.create(type);
         if (!preset) {
-            std::cerr << "Warning: Unknown preset type '" << type << "'.\n";
+            warn("Unknown preset type '" + type + "'.");
             return std::nullopt;
         }
-        preset->configure(params);
+        try {
+            preset->configure(params);
+        } catch (const std::exception& ex) {
+            throw std::runtime_error("Effect '" + type + "': " + ex.what());
+        }
         config.presets.push_back(std::move(preset));
         config.preset_parameters.push_back(std::move(params));
         config.preset_masks.emplace_back(key_count, true);
@@ -309,7 +315,7 @@ RuntimeConfig ConfigLoader::loadFromFile(const std::string& path) const {
 
     // opacity and blend describe how a layer composites, not what it draws, so
     // they are pulled out of the table before the rest becomes effect parameters.
-    auto readLayerStyle = [](const toml::table& layer_tbl, const std::string& profile_id) {
+    auto readLayerStyle = [&warn](const toml::table& layer_tbl, const std::string& profile_id) {
         LayerStyle style;
         if (auto node = layer_tbl.get("opacity")) {
             style.opacity = std::clamp(node->value_or(1.0), 0.0, 1.0);
@@ -319,8 +325,8 @@ RuntimeConfig ConfigLoader::loadFromFile(const std::string& path) const {
             bool ok = false;
             style.blend = parseBlendMode(name, &ok);
             if (!ok) {
-                std::cerr << "Warning: Profile '" << profile_id << "' uses unknown blend mode '"
-                          << name << "'; using normal.\n";
+                warn("Profile '" + profile_id + "' uses unknown blend mode '" + name +
+                     "'; using normal.");
             }
         }
         return style;
@@ -373,8 +379,8 @@ RuntimeConfig ConfigLoader::loadFromFile(const std::string& path) const {
                     parsed.profile = (*rule)["profile"].value_or(std::string{});
                     parsed.shortcut = (*rule)["shortcut"].value_or(std::string{});
                     if (parsed.contains.empty() || (parsed.profile.empty() && parsed.shortcut.empty())) {
-                        std::cerr << "Warning: [[apps.title_rules]] entry needs 'contains' and a "
-                                     "'profile' or 'shortcut'; skipping.\n";
+                        warn("[[apps.title_rules]] entry needs 'contains' and a 'profile' or "
+                             "'shortcut'; skipping.");
                         continue;
                     }
                     hcfg.title_rules.push_back(std::move(parsed));
@@ -449,7 +455,7 @@ RuntimeConfig ConfigLoader::loadFromFile(const std::string& path) const {
                     for (auto& [ekey, eval] : *effect_tbl) {
                         std::string key = std::string(ekey.str());
                         if (key == "type" || key == "name") continue;
-                        if (effect_is_layer && (key == "zones" || key == "keys" || key == "effect" ||
+                        if (effect_is_layer && (key == "zones" || key == "keys" || key == "effect" || key == "enabled" ||
                                                 key == "opacity" || key == "blend")) {
                             continue;
                         }
@@ -464,15 +470,30 @@ RuntimeConfig ConfigLoader::loadFromFile(const std::string& path) const {
                             const toml::table* layer_tbl = layer_node.as_table();
                             if (!layer_tbl) continue;
 
+                            // enabled = false keeps a layer in the file (the
+                            // configurator's eye toggle) without drawing it.
+                            if (!(*layer_tbl)["enabled"].value_or(true)) {
+                                continue;
+                            }
                             auto inline_effect = parseInlineEffect(*layer_tbl);
                             if (!inline_effect) {
-                                std::cerr << "Warning: Profile '" << profile_id << "' has layer without effect definition.\n";
+                                warn("Profile '" + profile_id + "' has a layer without an effect definition.");
                                 continue;
                             }
 
-                            auto preset_idx_opt = createPreset(inline_effect->first,
-                                                               std::move(inline_effect->second),
-                                                               readLayerStyle(*layer_tbl, profile_id));
+                            std::optional<std::size_t> preset_idx_opt;
+                            try {
+                                preset_idx_opt = createPreset(inline_effect->first,
+                                                              std::move(inline_effect->second),
+                                                              readLayerStyle(*layer_tbl, profile_id));
+                            } catch (const std::exception& ex) {
+                                const auto& src = layer_tbl->source();
+                                std::string where = "Profile '" + profile_id + "'";
+                                if (src.path) {
+                                    where += " (" + *src.path + ":" + std::to_string(src.begin.line) + ")";
+                                }
+                                throw std::runtime_error(where + ": " + ex.what());
+                            }
                             if (!preset_idx_opt) {
                                 continue;
                             }
@@ -552,6 +573,13 @@ RuntimeConfig ConfigLoader::loadFromFile(const std::string& path) const {
         }
     }
 
+    if (auto ui = tbl["ui"].as_table()) {
+        config.ui.enabled = (*ui)["enabled"].value_or(true);
+        const int port = (*ui)["port"].value_or(54236);
+        config.ui.port = (port > 0 && port < 65536) ? port : 54236;
+    }
+
+    config.warnings = std::move(warnings);
     return config;
 }
 

@@ -41,6 +41,22 @@ void InputDeviceSet::closeAll() {
         closeDevice(device);
     }
     devices_.clear();
+    publish();
+}
+
+void InputDeviceSet::publish() {
+    std::vector<std::string> names;
+    for (const auto& device : devices_) {
+        const char* name = device.dev != nullptr ? libevdev_get_name(device.dev) : nullptr;
+        names.push_back(std::string(name != nullptr ? name : "keyboard") + " (" + device.node + ")");
+    }
+    std::lock_guard<std::mutex> guard(published_mutex_);
+    published_ = std::move(names);
+}
+
+std::vector<std::string> InputDeviceSet::describe() const {
+    std::lock_guard<std::mutex> guard(published_mutex_);
+    return published_;
 }
 
 void InputDeviceSet::rescan() {
@@ -93,6 +109,8 @@ void InputDeviceSet::rescan() {
         devices_.push_back({node, fd, dev});
         std::cout << tag_ << " Reading " << node << " (" << libevdev_get_name(dev) << ").\n";
     }
+
+    publish();
 
     // A silent failure here looks like "it just doesn't work", so say plainly
     // when keyboards are visible but unreadable -- once, not every scan.
@@ -149,6 +167,7 @@ void InputDeviceSet::poll(const std::function<void(const input_event&)>& on_even
         if (lost) {
             closeDevice(device);
             it = devices_.erase(it);
+            publish();
             // Look again soon: a USB reset brings the node straight back.
             next_scan_ = std::min(next_scan_, std::chrono::steady_clock::now() +
                                                   std::chrono::milliseconds(500));

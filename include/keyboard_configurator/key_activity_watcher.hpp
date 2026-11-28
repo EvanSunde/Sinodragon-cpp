@@ -21,6 +21,9 @@ public:
     void start();
     void stop();
 
+    // The keyboards being read, for the configurator. Thread-safe.
+    [[nodiscard]] std::vector<std::string> devices() const { return devices_.describe(); }
+
 private:
     const KeyboardModel& model_;
     KeyActivityProviderPtr provider_;

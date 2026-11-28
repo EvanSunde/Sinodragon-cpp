@@ -12,6 +12,7 @@ struct AppOptions {
     bool preview{false};
     bool enable_socket{true};
     bool enable_chroma{true};
+    bool enable_ui{true};
     bool single_instance{true};
     bool show_help{false};
     bool show_version{false};

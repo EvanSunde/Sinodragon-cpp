@@ -50,6 +50,9 @@ add_library(sinodragon_core STATIC
     src/input_devices.cpp
     src/preset_registry.cpp
     src/effect_schema.cpp
+    src/json.cpp
+    src/config_model.cpp
+    src/web_server.cpp
     src/static_color_preset.cpp
     src/rainbow_wave_preset.cpp
     src/key_map_preset.cpp
@@ -104,7 +107,27 @@ add_library(sinodragon_core STATIC
 target_include_directories(sinodragon_core
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/include
+    PRIVATE
+        ${CMAKE_CURRENT_BINARY_DIR}/generated
 )
+
+# The configurator's web UI is built with Node (npm --prefix ui run build) and
+# the result in ui/dist is committed, so building the daemon never needs Node.
+# It is embedded into the binary from there.
+set(UI_DIST ${CMAKE_CURRENT_SOURCE_DIR}/ui/dist)
+set(UI_ASSETS_HEADER ${CMAKE_CURRENT_BINARY_DIR}/generated/sinodragon_ui_assets.hpp)
+file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/generated)
+add_custom_command(
+    OUTPUT ${UI_ASSETS_HEADER}
+    COMMAND ${CMAKE_COMMAND} -DINPUT_DIR=${UI_DIST} -DOUTPUT=${UI_ASSETS_HEADER}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedAssets.cmake
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedAssets.cmake
+            ${UI_DIST}/index.html ${UI_DIST}/app.js ${UI_DIST}/app.css
+    COMMENT "Embedding the configurator UI"
+    VERBATIM)
+add_custom_target(sinodragon_ui_assets DEPENDS ${UI_ASSETS_HEADER})
+add_dependencies(sinodragon_core sinodragon_ui_assets)
+set_source_files_properties(src/web_server.cpp PROPERTIES OBJECT_DEPENDS ${UI_ASSETS_HEADER})
 
 target_link_libraries(sinodragon_core
     PUBLIC

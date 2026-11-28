@@ -34,6 +34,16 @@ public:
     void skip();  // end the current phase now and move to the next
     [[nodiscard]] std::string statusLine() const;
 
+    struct State {
+        Phase phase{Phase::Work};
+        double remaining{0};  // seconds left in this phase
+        double length{0};     // seconds the phase lasts
+        bool running{false};
+        int round{1};
+        int rounds{4};
+    };
+    [[nodiscard]] State state() const;
+
 private:
     using Clock = std::chrono::steady_clock;
 

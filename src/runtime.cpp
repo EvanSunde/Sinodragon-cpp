@@ -7,6 +7,7 @@
 #include <sstream>
 #include <tuple>
 
+#include "keyboard_configurator/config_model.hpp"
 #include "keyboard_configurator/config_watcher.hpp"
 #include "keyboard_configurator/retry_helper.hpp"
 #include "keyboard_configurator/game_preset.hpp"
@@ -90,6 +91,7 @@ Runtime::Runtime(RuntimeConfig config, std::string config_path, const ConfigLoad
       chroma_config_(config.chroma),
       config_path_(std::move(config_path)),
       preset_parameters_(std::move(config.preset_parameters)),
+      config_warnings_(std::move(config.warnings)),
       hypr_(std::move(config.hypr)) {
     frame_interval_ms_.store(std::max(1, static_cast<int>(config.frame_interval.count())));
     brightness_.store(std::clamp(config.brightness, 0, 100));
@@ -142,6 +144,7 @@ void Runtime::start() {
     if (hypr_ && !hypr_->default_profile.empty()) {
         std::lock_guard<std::mutex> guard(engine_mutex_);
         applyProfileLocked(hypr_->default_profile);
+        profile_reason_ = "it is the default profile";
     }
 
     stop_.store(false);
@@ -203,7 +206,8 @@ void Runtime::renderLoop() {
         bool animated = false;
         {
             std::lock_guard<std::mutex> guard(engine_mutex_);
-            animated = engine_.hasAnimatedEnabled();
+            animated = engine_.hasAnimatedEnabled() ||
+                       (live_engine_ && live_engine_->hasAnimatedEnabled());
         }
 
         const bool was_dirty = dirty_.exchange(false);
@@ -234,8 +238,15 @@ bool Runtime::renderAndPush(double time_seconds) {
     std::vector<std::uint8_t> payload;
     {
         std::lock_guard<std::mutex> guard(engine_mutex_);
-        engine_.renderFrame(time_seconds);
-        payload = model_.encodeFrame(engine_.frame(), brightness_.load() / 100.0);
+        // A configurator live edit shows instead of the profile, but a game or
+        // a Chroma app the user started still takes the keyboard.
+        EffectEngine& source = (live_engine_ && !game_override_active_ && !chroma_override_active_)
+                                   ? *live_engine_
+                                   : engine_;
+        source.renderFrame(time_seconds);
+        payload = model_.encodeFrame(source.frame(), brightness_.load() / 100.0);
+        last_frame_ = source.frame().colors();
+        frame_seq_.fetch_add(1);
     }
     // Device I/O happens outside the engine lock: a stalled USB write must
     // never block a command coming in from the CLI or the control socket.
@@ -310,7 +321,28 @@ void Runtime::activateProfileForWindow(const std::string& window_class, const st
             return;
         }
 
+        // Remembered for the configurator's "recently used apps".
+        if (!window_class.empty()) {
+            auto& seen = seen_windows_[window_class];
+            seen.window_class = window_class;
+            seen.title = title;
+            seen.last_seen = std::chrono::duration<double>(
+                                 std::chrono::system_clock::now().time_since_epoch())
+                                 .count();
+            ++seen.count;
+            if (seen_windows_.size() > 200) {
+                auto oldest = std::min_element(seen_windows_.begin(), seen_windows_.end(),
+                                               [](const auto& a, const auto& b) {
+                                                   return a.second.last_seen < b.second.last_seen;
+                                               });
+                seen_windows_.erase(oldest);
+            }
+        }
+        focused_class_ = window_class;
+        focused_title_ = title;
+
         std::string profile;
+        std::string reason;
 
         // Title rules are more specific than class mappings, so they win.
         for (const auto& rule : hypr_->title_rules) {
@@ -322,13 +354,23 @@ void Runtime::activateProfileForWindow(const std::string& window_class, const st
             }
             if (containsFold(title, rule.contains)) {
                 profile = rule.profile;
+                reason = "title rule \"" + rule.contains + "\"";
                 break;
             }
         }
 
         if (profile.empty()) {
             auto it = hypr_->class_to_profile.find(window_class);
-            profile = (it != hypr_->class_to_profile.end()) ? it->second : hypr_->default_profile;
+            if (it != hypr_->class_to_profile.end()) {
+                profile = it->second;
+                reason = window_class + " is mapped to it";
+            } else {
+                profile = hypr_->default_profile;
+                reason = "it is the default profile";
+            }
+        }
+        if (!temporary_profile_active_) {
+            profile_reason_ = reason;
         }
         if (profile.empty()) {
             return;
@@ -518,6 +560,7 @@ std::string Runtime::reload() {
         }
 
         preset_parameters_ = std::move(fresh.preset_parameters);
+        config_warnings_ = std::move(fresh.warnings);
         hypr_ = std::move(fresh.hypr);
         brightness_.store(std::clamp(fresh.brightness, 0, 100));
         frame_interval_ms_.store(std::max(1, static_cast<int>(fresh.frame_interval.count())));
@@ -593,6 +636,7 @@ std::string Runtime::execute(const std::string& line) {
                "  metric <name> <0..1>      feed a value to a system_meter layer\n"
                "  state <name> <value>      set a status_light state (ok/warn/fail/busy/off)\n"
                "  watch <on|off>            watch the config file for changes\n"
+               "  ui                        the configurator's address (sinoctl ui opens it)\n"
                "  quit                      shut the daemon down";
     }
     if (cmd == "status") {
@@ -646,6 +690,9 @@ std::string Runtime::execute(const std::string& line) {
     }
     if (cmd == "watch") {
         return cmdWatch(args);
+    }
+    if (cmd == "ui") {
+        return cmdUi();
     }
     if (cmd == "quit" || cmd == "exit") {
         requestQuit();
@@ -753,6 +800,7 @@ std::string Runtime::cmdProfile(const std::string& args) {
         const std::string previous = temporary_profile_active_ ? revert_profile_ : active_profile_;
         applied = applyProfileLocked(name);
         if (applied) {
+            profile_reason_ = hold.count() > 0 ? "it was chosen for a while" : "it was chosen by hand";
             if (hold.count() > 0) {
                 temporary_profile_active_ = true;
                 revert_profile_ = previous;
@@ -1377,12 +1425,31 @@ void Runtime::startConfigWatch() {
     config_changed_.store(false);
     config_watch_thread_ = std::thread([this]() {
         ConfigWatcher watcher(config_path_);
+        // profiles.d is part of the config too: the configurator saves there,
+        // and people drop files in by hand.
+        auto profiles_signature = [this]() {
+            std::string sig;
+            for (const auto& file : configmodel::profileFiles(config_path_)) {
+                sig += file.name;
+                sig += '\0';
+                sig += std::to_string(std::hash<std::string>{}(file.text));
+                sig += '\n';
+            }
+            return sig;
+        };
+        std::string last_profiles = profiles_signature();
         while (config_watch_enabled_.load()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(500));
             if (!config_watch_enabled_.load()) {
                 break;
             }
-            if (watcher.hasChanged()) {
+            const std::string profiles_now = profiles_signature();
+            const bool profiles_changed = profiles_now != last_profiles;
+            last_profiles = profiles_now;
+            if (profiles_changed) {
+                std::cout << "[ConfigWatcher] profiles.d changed.\n";
+            }
+            if (watcher.hasChanged() || profiles_changed) {
                 // Reload in place and keep watching, rather than tearing the
                 // whole runtime down and reopening the device.
                 std::cout << '\n' << reload() << '\n' << std::flush;
@@ -1401,6 +1468,258 @@ void Runtime::stopConfigWatch() {
     if (config_watch_thread_.joinable()) {
         config_watch_thread_.join();
     }
+}
+
+// --- Configurator support ------------------------------------------------
+
+std::vector<Runtime::SeenWindow> Runtime::recentWindows() const {
+    std::lock_guard<std::mutex> guard(engine_mutex_);
+    std::vector<SeenWindow> out;
+    out.reserve(seen_windows_.size());
+    for (const auto& [_, w] : seen_windows_) {
+        out.push_back(w);
+    }
+    std::sort(out.begin(), out.end(),
+              [](const SeenWindow& a, const SeenWindow& b) { return a.last_seen > b.last_seen; });
+    return out;
+}
+
+std::string Runtime::transportId() const {
+    return transport_->id();
+}
+
+bool Runtime::deviceConnected() const {
+    return transport_->isConnected();
+}
+
+std::vector<std::string> Runtime::configWarnings() const {
+    std::lock_guard<std::mutex> guard(engine_mutex_);
+    return config_warnings_;
+}
+
+void Runtime::setUiUrl(std::string url) {
+    std::lock_guard<std::mutex> guard(engine_mutex_);
+    ui_url_ = std::move(url);
+}
+
+std::string Runtime::cmdUi() {
+    std::lock_guard<std::mutex> guard(engine_mutex_);
+    if (ui_url_.empty()) {
+        return "The configurator is not running (disabled with [ui] enabled = false, or its port "
+               "could not be bound; see the daemon log).";
+    }
+    return ui_url_;
+}
+
+std::uint64_t Runtime::latestFrame(std::vector<RgbColor>& out) const {
+    std::lock_guard<std::mutex> guard(engine_mutex_);
+    out = last_frame_;
+    return frame_seq_.load();
+}
+
+std::string Runtime::setLiveProfile(const std::string& name, const json::Value& layers,
+                                    const json::Value& zones) {
+    using configmodel::paramsToMap;
+    // Build outside the lock: constructing a simulation can take a moment.
+    const auto& list = layers.array();
+    bool same_shape = false;
+    std::vector<ParameterMap> new_params;
+    new_params.reserve(list.size());
+    for (const auto& l : list) {
+        new_params.push_back(paramsToMap(l["params"]));
+    }
+    {
+        std::lock_guard<std::mutex> guard(engine_mutex_);
+        if (live_engine_ && live_profile_ == name && live_layers_.array().size() == list.size()) {
+            same_shape = true;
+            const auto& old = live_layers_.array();
+            for (std::size_t i = 0; i < list.size(); ++i) {
+                if (old[i]["type"] != list[i]["type"]) {
+                    same_shape = false;
+                    break;
+                }
+            }
+        }
+        if (same_shape) {
+            // Settings, masks, styles and visibility only: retune in place.
+            std::vector<std::size_t> draw;
+            for (std::size_t i = 0; i < list.size(); ++i) {
+                const ParameterMap& params = new_params[i];
+                if (i < live_params_.size() && live_params_[i] != params) {
+                    // A removed key means "back to default", which configure()
+                    // cannot do on a live instance, so that layer is rebuilt.
+                    bool removed = false;
+                    for (const auto& [k, _] : live_params_[i]) {
+                        if (params.find(k) == params.end()) {
+                            removed = true;
+                            break;
+                        }
+                    }
+                    if (removed) {
+                        same_shape = false;
+                        break;
+                    }
+                    try {
+                        live_engine_->presetAt(i).configure(params);
+                    } catch (const std::exception& ex) {
+                        return "layer " + std::to_string(i + 1) + ": " + ex.what();
+                    }
+                    live_params_[i] = params;
+                }
+                live_engine_->setPresetMask(i, configmodel::layerMask(list[i], zones, model_));
+                LayerStyle style;
+                style.opacity = std::clamp(list[i]["opacity"].asNumber(1.0), 0.0, 1.0);
+                style.blend = parseBlendMode(list[i]["blend"].str("normal"));
+                live_engine_->setLayerStyle(i, style);
+                const bool on = list[i]["enabled"].asBool(true);
+                live_engine_->setPresetEnabled(i, on);
+                if (on) {
+                    draw.push_back(i);
+                }
+            }
+            if (same_shape) {
+                live_engine_->setDrawList(draw);
+                live_layers_ = layers;
+            }
+        }
+    }
+    if (same_shape) {
+        wake();
+        return {};
+    }
+
+    configmodel::LayerStack stack;
+    try {
+        stack = configmodel::buildStack(layers, zones, model_, loader_.registry());
+    } catch (const std::exception& ex) {
+        return ex.what();
+    }
+    auto engine = std::make_unique<EffectEngine>(model_, *transport_);
+    const std::size_t count = stack.presets.size();
+    engine->setPresets(std::move(stack.presets), std::move(stack.masks));
+    engine->setLayerStyles(std::move(stack.styles));
+    for (std::size_t i = 0; i < count; ++i) {
+        engine->setPresetEnabled(i, false);
+    }
+    for (std::size_t i : stack.draw_list) {
+        engine->setPresetEnabled(i, true);
+    }
+    engine->setDrawList(stack.draw_list);
+    engine->setKeyActivityProvider(key_activity_);
+    engine->setSystemState(system_state_);
+    engine->setChromaState(chroma_state_);
+    {
+        std::lock_guard<std::mutex> guard(engine_mutex_);
+        live_engine_ = std::move(engine);
+        live_profile_ = name;
+        live_layers_ = layers;
+        live_params_ = std::move(stack.params);
+    }
+    wake();
+    return {};
+}
+
+void Runtime::clearLiveProfile() {
+    {
+        std::lock_guard<std::mutex> guard(engine_mutex_);
+        if (!live_engine_) {
+            return;
+        }
+        live_engine_.reset();
+        live_profile_.clear();
+        live_layers_ = json::Value();
+        live_params_.clear();
+    }
+    wake();
+}
+
+json::Value Runtime::statusJson() const {
+    using json::Value;
+    const auto chroma = chroma_state_->status();
+    std::lock_guard<std::mutex> guard(engine_mutex_);
+    Value out;
+    char hex[8];
+    Value device;
+    device["name"] = Value(model_.name());
+    std::snprintf(hex, sizeof(hex), "%04x", model_.vendorId());
+    device["vid"] = Value(std::string(hex));
+    std::snprintf(hex, sizeof(hex), "%04x", model_.productId());
+    device["pid"] = Value(std::string(hex));
+    device["transport"] = Value(transport_->id());
+    device["connected"] = Value(transport_->isConnected());
+    device["keys"] = Value(model_.keyCount());
+    out["device"] = device;
+
+    out["profile"] = Value(active_profile_);
+    out["profile_reason"] = Value(profile_reason_);
+    out["live_profile"] = Value(live_engine_ ? live_profile_ : std::string{});
+    Value window;
+    window["class"] = Value(focused_class_);
+    window["title"] = Value(focused_title_);
+    out["window"] = window;
+    out["brightness"] = Value(brightness_.load());
+    out["fps"] = Value(1000 / std::max(1, frame_interval_ms_.load()));
+    out["game"] = Value(active_game_);
+    if (temporary_profile_active_) {
+        Value hold;
+        hold["seconds"] = Value(static_cast<double>(std::max<long long>(
+            0, std::chrono::duration_cast<std::chrono::seconds>(temporary_profile_expiry_ - BootClock::now())
+                   .count())));
+        hold["then"] = Value(revert_profile_);
+        out["hold"] = hold;
+    }
+
+    for (std::size_t i = 0; i < engine_.presetCount(); ++i) {
+        if (const auto* timer = dynamic_cast<const PomodoroPreset*>(&engine_.presetAt(i))) {
+            const auto st = timer->state();
+            Value p;
+            p["phase"] = Value(st.phase == PomodoroPreset::Phase::Work         ? "work"
+                               : st.phase == PomodoroPreset::Phase::ShortBreak ? "short break"
+                                                                              : "long break");
+            p["remaining"] = Value(st.remaining);
+            p["length"] = Value(st.length);
+            p["running"] = Value(st.running);
+            p["round"] = Value(st.round);
+            p["rounds"] = Value(st.rounds);
+            out["pomodoro"] = p;
+            break;
+        }
+    }
+
+    Value games{json::Array{}};
+    for (std::size_t i = 0; i < engine_.presetCount(); ++i) {
+        if (const auto* game = dynamic_cast<const GamePreset*>(&engine_.presetAt(i))) {
+            const std::string name = game->gameName();
+            bool dup = false;
+            for (const auto& g : games.array()) {
+                dup = dup || g.str() == name;
+            }
+            if (!dup) {
+                games.push(Value(name));
+            }
+        }
+    }
+    out["games"] = games;
+
+    Value ch;
+    ch["mode"] = Value(chroma_config_.mode);
+    ch["listening"] = Value(chroma.listening);
+    ch["port"] = Value(chroma.port);
+    ch["error"] = Value(chroma.listen_error);
+    ch["sessions"] = Value(static_cast<double>(chroma.sessions));
+    ch["app"] = Value(chroma.app);
+    ch["showing"] = Value(chroma_override_active_);
+    if (chroma.frames > 0) {
+        ch["last_frame_ago"] = Value(
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - chroma.last_frame).count());
+    }
+    out["chroma"] = ch;
+
+    out["config_path"] = Value(config_path_);
+    out["profiles_dir"] = Value(configmodel::profilesDir(config_path_).string());
+    out["watching_config"] = Value(config_watch_enabled_.load());
+    out["warnings"] = Value(static_cast<double>(config_warnings_.size()));
+    return out;
 }
 
 }  // namespace kb::cfg

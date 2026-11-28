@@ -7,6 +7,7 @@
 #include <vector>
 #include <optional>
 
+#include "keyboard_configurator/config_model.hpp"
 #include "keyboard_configurator/device_transport.hpp"
 #include "keyboard_configurator/keyboard_model.hpp"
 #include "keyboard_configurator/preset_registry.hpp"
@@ -69,6 +70,12 @@ struct ChromaConfig {
     int preset_index{-1};
 };
 
+// [ui]: the configurator web UI that `sinoctl ui` opens.
+struct UiConfig {
+    bool enabled{true};
+    int port{54236};  // loopback only; the next free port is used if taken
+};
+
 struct RuntimeConfig {
     KeyboardModel model;
     std::unique_ptr<DeviceTransport> transport;
@@ -92,12 +99,24 @@ struct RuntimeConfig {
     std::optional<HyprConfig> hypr;
 
     ChromaConfig chroma;
+
+    UiConfig ui;
+
+    // Things the loader accepted but ignored (an unknown blend mode, a title
+    // rule with nothing to match). Also printed; kept for the configurator.
+    std::vector<std::string> warnings;
 };
 
 class ConfigLoader {
 public:
     explicit ConfigLoader(const PresetRegistry& registry);
-    [[nodiscard]] RuntimeConfig loadFromFile(const std::string& path) const;
+    // Reads `path` and merges every profiles.d/*.toml next to it (see
+    // config_model.hpp). `overrides` stands in for files in profiles.d, so a
+    // save can be checked with this exact code before it is written.
+    [[nodiscard]] RuntimeConfig loadFromFile(const std::string& path,
+                                             const configmodel::FileOverrides& overrides = {}) const;
+
+    [[nodiscard]] const PresetRegistry& registry() const noexcept { return registry_; }
 
     // Overrides the config's transport, so --preview works against any config
     // without editing it.

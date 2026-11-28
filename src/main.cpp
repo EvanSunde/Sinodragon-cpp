@@ -17,6 +17,7 @@
 #include "keyboard_configurator/runtime.hpp"
 #include "keyboard_configurator/shutdown_signal.hpp"
 #include "keyboard_configurator/single_instance.hpp"
+#include "keyboard_configurator/web_server.hpp"
 
 #include "keyboard_configurator/doom_fire_preset.hpp"
 #include "keyboard_configurator/key_activity_watcher.hpp"
@@ -185,12 +186,22 @@ int main(int argc, char** argv) {
             loader.forceTransport("preview");
         }
 
+        // The configurator outlives runtime restarts, so an open window keeps
+        // working across a [device] change: same port, same token.
+        std::unique_ptr<WebServer> web;
+
         while (true) {
             std::optional<RuntimeConfig> config =
                 loadConfigOrWait(loader, options.config_path, options.daemon);
             if (!config) {
                 std::cout << "[Main] Signal " << shutdownSignal() << "; shutting down.\n";
                 break;
+            }
+            if (!web && options.enable_ui && config->ui.enabled && options.enable_socket) {
+                web = std::make_unique<WebServer>(loader, options.config_path, config->ui.port);
+                if (!web->start()) {
+                    web.reset();
+                }
             }
             Runtime runtime(std::move(*config), options.config_path, loader);
 
@@ -273,6 +284,15 @@ int main(int argc, char** argv) {
                 }
             }
 
+            if (web) {
+                WebServer::Environment env;
+                env.window_source = windows ? windows->id() : std::string{};
+                if (key_watcher) {
+                    env.input_devices = [watcher = key_watcher.get()] { return watcher->devices(); };
+                }
+                web->attach(&runtime, std::move(env));
+            }
+
             if (options.daemon) {
                 std::cout << "[Main] Running in daemon mode; send SIGTERM to stop.\n" << std::flush;
                 waitForShutdown(runtime);
@@ -281,6 +301,10 @@ int main(int argc, char** argv) {
                 cli.run();
             }
 
+            // First: its requests reach into the runtime and the watchers.
+            if (web) {
+                web->detach();
+            }
             if (control) {
                 control->stop();
             }
@@ -319,6 +343,9 @@ int main(int argc, char** argv) {
             std::cout << "[Main] Reloading configuration...\n";
         }
 
+        if (web) {
+            web->stop();
+        }
         return 0;
     } catch (const std::exception& ex) {
         std::cerr << "Fatal error: " << ex.what() << "\n";

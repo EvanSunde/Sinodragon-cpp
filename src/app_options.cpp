@@ -55,6 +55,8 @@ AppOptions parseArgs(int argc, char** argv) {
             options.enable_socket = false;
         } else if (arg == "--no-chroma") {
             options.enable_chroma = false;
+        } else if (arg == "--no-ui") {
+            options.enable_ui = false;
         } else if (arg == "-s" || arg == "--socket") {
             if (i + 1 >= argc) {
                 options.valid = false;
@@ -110,6 +112,7 @@ std::string usageText() {
            "                        (default: $XDG_RUNTIME_DIR/sinodragon.sock)\n"
            "      --no-socket       Do not listen for control commands\n"
            "      --no-chroma       Do not serve the Chroma SDK REST API (port 54235)\n"
+           "      --no-ui           Do not serve the configurator (`sinoctl ui`)\n"
            "      --lock <path>     Single-instance lock file\n"
            "                        (default: the socket path + .lock)\n"
            "      --no-lock         Allow more than one instance (not recommended)\n"

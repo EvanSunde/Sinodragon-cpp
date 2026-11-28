@@ -164,6 +164,17 @@ void PomodoroPreset::skip() {
     phase_ended_at_ = -1.0;
 }
 
+PomodoroPreset::State PomodoroPreset::state() const {
+    State out;
+    out.phase = phase_;
+    out.remaining = remaining();
+    out.length = phaseLength();
+    out.running = running_;
+    out.round = (completed_work_rounds_ % rounds_before_long_break_) + 1;
+    out.rounds = rounds_before_long_break_;
+    return out;
+}
+
 std::string PomodoroPreset::statusLine() const {
     const double left = remaining();
     const int minutes = static_cast<int>(left) / 60;
