@@ -36,7 +36,7 @@ public:
 
 private:
     std::vector<KeyActivityProvider::Event> pending_presses_;
-    ReactiveFx fx_{ReactiveFx::Defaults{false, ReactiveFx::Style::None, 1.2, 9.0, 0.45, 1.0, false}};
+    ReactiveFx fx_{ReactiveFx::Defaults{true, ReactiveFx::Style::None, 1.2, 9.0, 0.45, 1.0, false}};
     void reset();
     void cleanupDeadNodes(double now);
     void grow(double now);

@@ -79,7 +79,7 @@ void SpaceColonizationPreset::configure(const ParameterMap& params)
     if (params.count("color_tip"))
         color_tip_ = parseHexColor(params.at("color_tip"));
 
-    // Off by default; `reactive = true` or any reactive_* key turns it on.
+    // On by default, as it always was; `reactive = false` turns it off.
     reactive_enabled_ = fx_.enabled();
     reset();
 }

@@ -26,6 +26,7 @@
 #include "keyboard_configurator/reactive_fx.hpp"
 #include "keyboard_configurator/reactive_ripple_preset.hpp"
 #include "keyboard_configurator/smoke_preset.hpp"
+#include "keyboard_configurator/space_colonization_preset.hpp"
 #include "keyboard_configurator/star_matrix_preset.hpp"
 #include "keyboard_configurator/static_color_preset.hpp"
 
@@ -236,6 +237,31 @@ int main(int argc, char** argv) {
         bus->recordKeyPress(*g);
         rain.render(model, 1.01, frame);
         check(luma(frame.color(*g)) > 150.0, "matrix_rain: a press starts a drop at the key");
+    }
+
+    {
+        // The `food` profile relies on this reacting with no `reactive` key.
+        auto bus = std::make_shared<KeyActivityProvider>(model.keyCount());
+        SpaceColonizationPreset vines;
+        // The settings of the user's `food` profile layer.
+        vines.configure({{"interaction_mode", "food"}, {"attractors", "800"},
+                         {"growth_interval", "0.02"}, {"influence_dist", "0.6"},
+                         {"kill_dist", "0.05"}, {"segment_len", "0.03"},
+                         {"thickness", "0.03"}, {"lifespan", "10.0"}, {"fade_time", "20.0"},
+                         {"color_root", "#d33e0f"}, {"color_tip", "#00ff33"}});
+        vines.setKeyActivityProvider(bus);
+        check(vines.reactsToKeys(), "space_colonization: reacts by default");
+        KeyColorFrame frame(model.keyCount());
+        vines.render(model, 0.1, frame);
+        bus->recordKeyPress(*g);
+        double lit = 0.0;
+        for (int i = 1; i <= 30; ++i) {
+            vines.render(model, 0.1 + i * 0.033, frame);
+            if (i == 2) bus->recordKeyPress(*model.indexForKey("L"));
+        }
+        for (std::size_t k = 0; k < model.keyCount(); ++k) lit = std::max(lit, luma(frame.color(k)));
+        check(lit > 30.0, "space_colonization: a press grows a visible vine (peak " +
+                              std::to_string(static_cast<int>(lit)) + ")");
     }
 
     std::cout << (failures == 0 ? "all passed\n" : std::to_string(failures) + " failed\n");
