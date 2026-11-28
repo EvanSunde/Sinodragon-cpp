@@ -178,6 +178,20 @@ bool EffectEngine::presetEnabled(std::size_t index) const {
     return preset_enabled_[index];
 }
 
+bool EffectEngine::hasReactiveEnabled() const {
+    if (!active_draw_list_.empty()) {
+        for (std::size_t idx : active_draw_list_) {
+            if (idx < presets_.size() && presets_[idx]->reactsToKeys()) return true;
+        }
+        return false;
+    }
+    for (std::size_t i = 0; i < presets_.size(); ++i) {
+        const bool enabled = preset_enabled_.empty() ? true : preset_enabled_[i];
+        if (enabled && presets_[i]->reactsToKeys()) return true;
+    }
+    return false;
+}
+
 bool EffectEngine::hasAnimatedEnabled() const {
     if (!active_draw_list_.empty()) {
          for (std::size_t idx : active_draw_list_) {

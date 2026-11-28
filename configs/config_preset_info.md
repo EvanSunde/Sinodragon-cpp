@@ -1,6 +1,20 @@
 # Lighting Configuration Presets Information
 This document describes the various effects and the configuration options available for each preset in your settings file.
 
+## Reacting to typing (every effect)
+
+Most effects light up when you press a key. The same options work on all of
+them; see the README's "Reacting to typing" table for each effect's default.
+
+    reactive (true/false): Turn reactions off with false. Setting any reactive_* option turns them on.
+    reactive_style: glow | ripple | splash | sparkle | none. How a press looks. none keeps only the effect's own reaction (fire flaring, rain dropping).
+    reactive_color: auto | rainbow | "#RRGGBB". auto uses the effect's brightest colour.
+    reactive_size (keys): How far the light reaches from the key: glow radius, sparkle area, ring width.
+    reactive_speed (keys/second): How fast ripple and splash rings spread.
+    reactive_decay (seconds): How long the light lingers. Smaller = snappier.
+    reactive_intensity (0-2): Brightness of the reaction. 0 disables the light.
+    reactive_hold (true/false): Keep a key lit while it is held down.
+
 ## Effect Types and Options
 
 ### static_color

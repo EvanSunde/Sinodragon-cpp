@@ -27,6 +27,10 @@ public:
                         double time_seconds,
                         KeyColorFrame& frame) = 0;
     [[nodiscard]] virtual bool isAnimated() const noexcept { return false; }
+    // Whether this layer currently lights up in response to typing. The
+    // renderer raises the frame rate while you type when any visible layer
+    // does, so reactions are smooth even with a slow ambient frame interval.
+    [[nodiscard]] virtual bool reactsToKeys() const noexcept { return false; }
     virtual void setKeyActivityProvider(KeyActivityProviderPtr provider) {
         (void)provider;
     }

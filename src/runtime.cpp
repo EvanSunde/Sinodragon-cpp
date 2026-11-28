@@ -94,12 +94,18 @@ Runtime::Runtime(RuntimeConfig config, std::string config_path, const ConfigLoad
       config_warnings_(std::move(config.warnings)),
       hypr_(std::move(config.hypr)) {
     frame_interval_ms_.store(std::max(1, static_cast<int>(config.frame_interval.count())));
+    reactive_frame_interval_ms_.store(config.reactive_frame_interval_ms);
+    min_send_interval_ms_.store(config.min_send_interval_ms);
     brightness_.store(std::clamp(config.brightness, 0, 100));
     watch_config_on_start_ = config.config_watch_mode;
 
     engine_.setKeyActivityProvider(key_activity_);
     engine_.setSystemState(system_state_);
     engine_.setChromaState(chroma_state_);
+    // A keypress wakes the render thread at once, so a reaction starts within
+    // a millisecond or two of the key going down rather than up to a full
+    // frame interval later.
+    key_activity_->setPressListener([this] { wake(); });
     chroma_state_->setEnabled(chroma_config_.mode != "off");
     engine_.setPresets(std::move(config.presets), std::move(config.preset_masks));
     engine_.setLayerStyles(std::move(config.preset_styles));
@@ -109,6 +115,8 @@ Runtime::Runtime(RuntimeConfig config, std::string config_path, const ConfigLoad
 }
 
 Runtime::~Runtime() {
+    // The watcher thread may outlive us by a moment; it must not call back in.
+    key_activity_->setPressListener(nullptr);
     stop();
 }
 
@@ -186,6 +194,12 @@ void Runtime::renderLoop() {
     // attempts. Without this a static profile -- which only renders when
     // something changes -- left the keyboard dark after a replug.
     bool resend = false;
+    bool force = false;
+    // When the last frame went out. Frames are never sent closer together
+    // than min_send_interval_ms: a keypress wakes this loop at once, and fast
+    // typing on top of a 30 fps tick used to produce writes a few ms apart --
+    // the keyboard's controller answered one with EPROTO and reset itself.
+    auto last_push = std::chrono::steady_clock::time_point{};
     // Boot time racing ahead of steady time means the machine was suspended.
     // The keyboard is reset by USB on resume and may come back dark even
     // though its handle still works, so push the frame again.
@@ -199,15 +213,29 @@ void Runtime::renderLoop() {
         if ((boot_now - last_boot) - (steady_now - last_steady) > std::chrono::seconds(2)) {
             std::cout << "[Runtime] Resumed from suspend; refreshing the keyboard.\n";
             resend = true;
+            force = true;
         }
         last_boot = boot_now;
         last_steady = steady_now;
 
+        const auto min_gap = std::chrono::milliseconds(std::max(0, min_send_interval_ms_.load()));
+        if (steady_now - last_push < min_gap) {
+            // Too soon after the last frame: wait out the gap (anything that
+            // woke us is still pending in dirty_), then go round again.
+            loop_cv_.wait_for(lock, min_gap - (steady_now - last_push),
+                              [this]() { return stop_.load(); });
+            continue;
+        }
+
         bool animated = false;
+        bool reactive = false;
         {
             std::lock_guard<std::mutex> guard(engine_mutex_);
-            animated = engine_.hasAnimatedEnabled() ||
-                       (live_engine_ && live_engine_->hasAnimatedEnabled());
+            // A configurator live edit draws instead of the profile, so it
+            // decides the pace too.
+            const EffectEngine& shown = live_engine_ ? *live_engine_ : engine_;
+            animated = shown.hasAnimatedEnabled() || engine_.hasAnimatedEnabled();
+            reactive = shown.hasReactiveEnabled();
         }
 
         const bool was_dirty = dirty_.exchange(false);
@@ -216,7 +244,9 @@ void Runtime::renderLoop() {
             const double elapsed =
                 std::chrono::duration<double>(std::chrono::steady_clock::now() - start_time_).count();
             lock.unlock();
-            resend = !renderAndPush(elapsed);
+            resend = !renderAndPush(elapsed, force);
+            force = false;
+            last_push = std::chrono::steady_clock::now();
             lock.lock();
         }
 
@@ -228,13 +258,21 @@ void Runtime::renderLoop() {
         // nothing is, we park on the condition variable and only re-check
         // periodically, so an idle daemon costs nothing. The timeout means a
         // notify that races with the wait can never strand the loop.
-        const auto wait_for = animated ? std::chrono::milliseconds(std::max(1, frame_interval_ms_.load()))
+        int interval_ms = std::max(1, frame_interval_ms_.load());
+        // While typing on a reactive layer, tick faster so the reaction is
+        // smooth; drop back to the ambient rate once the light has faded.
+        const int boost_ms = reactive_frame_interval_ms_.load();
+        if (reactive && boost_ms > 0 && boost_ms < interval_ms &&
+            key_activity_->secondsSinceLastPress() < 3.0) {
+            interval_ms = boost_ms;
+        }
+        const auto wait_for = animated ? std::chrono::milliseconds(interval_ms)
                                        : std::chrono::milliseconds(200);
         loop_cv_.wait_for(lock, wait_for, [this]() { return stop_.load() || dirty_.load(); });
     }
 }
 
-bool Runtime::renderAndPush(double time_seconds) {
+bool Runtime::renderAndPush(double time_seconds, bool force) {
     std::vector<std::uint8_t> payload;
     {
         std::lock_guard<std::mutex> guard(engine_mutex_);
@@ -250,7 +288,15 @@ bool Runtime::renderAndPush(double time_seconds) {
     }
     // Device I/O happens outside the engine lock: a stalled USB write must
     // never block a command coming in from the CLI or the control socket.
-    return transport_->sendFrame(model_, payload);
+    //
+    // A frame identical to the one the device already shows is not sent
+    // again: a held profile with nothing moving costs no USB traffic.
+    if (!force && last_send_ok_ && payload == last_payload_) {
+        return true;
+    }
+    last_send_ok_ = transport_->sendFrame(model_, payload);
+    last_payload_ = std::move(payload);
+    return last_send_ok_;
 }
 
 void Runtime::blank() {
@@ -564,6 +610,8 @@ std::string Runtime::reload() {
         hypr_ = std::move(fresh.hypr);
         brightness_.store(std::clamp(fresh.brightness, 0, 100));
         frame_interval_ms_.store(std::max(1, static_cast<int>(fresh.frame_interval.count())));
+        reactive_frame_interval_ms_.store(fresh.reactive_frame_interval_ms);
+        min_send_interval_ms_.store(fresh.min_send_interval_ms);
 
         // Preset indices are rebuilt from scratch, so any override or cached
         // composition pointing at the old ones has to go.

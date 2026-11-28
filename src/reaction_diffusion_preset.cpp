@@ -35,6 +35,7 @@ inline std::uint32_t hash32(std::uint32_t x) {
 std::string ReactionDiffusionPreset::id() const { return "reaction_diffusion"; }
 
 void ReactionDiffusionPreset::configure(const ParameterMap& params) {
+    fx_.configure(params);
     if (auto it = params.find("width"); it != params.end()) width_ = std::max(8, std::stoi(it->second));
     if (auto it = params.find("height"); it != params.end()) height_ = std::max(8, std::stoi(it->second));
     if (auto it = params.find("du"); it != params.end()) du_ = std::stod(it->second);
@@ -53,9 +54,8 @@ void ReactionDiffusionPreset::configure(const ParameterMap& params) {
         });
         return value == "1" || value == "true" || value == "yes" || value == "on";
     };
-    if (auto it = params.find("reactive"); it != params.end()) {
-        reactive_enabled_ = parseBool(it->second);
-    }
+    // Same rule as the shared reaction: on unless `reactive = false`.
+    reactive_enabled_ = fx_.enabled();
     auto parseClamp = [&](const char* key, double& target, double min_v) {
         if (auto it = params.find(key); it != params.end()) {
             try {
@@ -72,7 +72,7 @@ void ReactionDiffusionPreset::configure(const ParameterMap& params) {
 }
 
 EffectSchema ReactionDiffusionPreset::describe() const {
-    return {
+    EffectSchema described{
         "Reaction diffusion",
         "ambient",
         "A living chemical pattern of spots, worms or mazes that slowly grows and reshapes "
@@ -140,6 +140,8 @@ EffectSchema ReactionDiffusionPreset::describe() const {
                 .in("Advanced"),
         },
     };
+    fx_.extendSchema(described);
+    return described;
 }
 
 void ReactionDiffusionPreset::initGrid() {
@@ -206,15 +208,26 @@ void ReactionDiffusionPreset::buildCoords(const KeyboardModel& model) {
 void ReactionDiffusionPreset::render(const KeyboardModel& model,
                                      double time_seconds,
                                      KeyColorFrame& frame) {
+    fx_.update(model);
+
     const auto total = model.keyCount();
     if (frame.size() != total) frame.resize(total);
     if (!inited_) initGrid();
     if (!coords_built_) buildCoords(model);
 
-    applyKeyActivityInjection();
+    // Step on real time, not per frame: `steps` is per 0.1 s (one frame at the
+    // shipped frame_interval_ms = 100), so the pattern moves at the same pace
+    // whatever the frame rate -- including the faster ticks while typing.
+    const double elapsed = last_time_ <= 0.0 ? 0.1 : std::clamp(time_seconds - last_time_, 0.0, 0.25);
+    last_time_ = time_seconds;
+    step_budget_ += elapsed / 0.1 * steps_per_frame_;
+    const int steps = static_cast<int>(step_budget_);
+    step_budget_ -= steps;
+
+    applyKeyActivityInjection(elapsed / 0.1);
 
     double dt = 0.5 * speed_;
-    for (int s = 0; s < steps_per_frame_; ++s) step(dt);
+    for (int s = 0; s < steps; ++s) step(dt);
 
     for (std::size_t i = 0; i < total; ++i) {
         double x = xs_[i];
@@ -240,9 +253,11 @@ void ReactionDiffusionPreset::render(const KeyboardModel& model,
         c.b = static_cast<std::uint8_t>(std::clamp<int>(static_cast<int>(std::lround(color_a_.b * (1.0 - t) + color_b_.b * t)), 0, 255));
         frame.setColor(i, c);
     }
+
+    fx_.apply(frame, color_b_);
 }
 
-void ReactionDiffusionPreset::applyKeyActivityInjection() {
+void ReactionDiffusionPreset::applyKeyActivityInjection(double frame_scale) {
     if (!reactive_enabled_ || !key_activity_provider_ || !coords_built_) {
         return;
     }
@@ -273,7 +288,7 @@ void ReactionDiffusionPreset::applyKeyActivityInjection() {
         }
         double age = std::max(0.0, now - ev.time_seconds);
         double temporal = std::exp(-age / decay);
-        double weight = injection_amount_ * ev.intensity * temporal;
+        double weight = injection_amount_ * ev.intensity * temporal * frame_scale;
         if (weight <= 0.0) {
             continue;
         }
@@ -299,6 +314,11 @@ void ReactionDiffusionPreset::applyKeyActivityInjection() {
             }
         }
     }
+}
+
+void ReactionDiffusionPreset::setKeyActivityProvider(KeyActivityProviderPtr provider) {
+    key_activity_provider_ = provider;
+    fx_.attach(std::move(provider));
 }
 
 }  // namespace kb::cfg

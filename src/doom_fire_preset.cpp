@@ -1,5 +1,7 @@
 #include "keyboard_configurator/doom_fire_preset.hpp"
 
+#include "keyboard_configurator/game_preset.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -35,6 +37,7 @@ DoomFirePreset::DoomFirePreset()
 std::string DoomFirePreset::id() const { return "doom_fire"; }
 
 void DoomFirePreset::configure(const ParameterMap& params) {
+    fx_.configure(params);
     auto parseDouble = [&](const char* key, double& target, double min_value = 0.0) {
         if (auto it = params.find(key); it != params.end()) {
             try {
@@ -73,7 +76,7 @@ void DoomFirePreset::configure(const ParameterMap& params) {
 }
 
 EffectSchema DoomFirePreset::describe() const {
-    return {
+    EffectSchema described{
         "Doom fire",
         "ambient",
         "Retro pixel flames that flicker up from the bottom row of keys, as in the classic "
@@ -102,11 +105,15 @@ EffectSchema DoomFirePreset::describe() const {
                 .in("Advanced"),
         },
     };
+    fx_.extendSchema(described);
+    return described;
 }
 
 void DoomFirePreset::render(const KeyboardModel& model,
                             double time_seconds,
                             KeyColorFrame& frame) {
+    const auto presses = fx_.update(model);
+
     const std::size_t key_count = model.keyCount();
     if (frame.size() != key_count) {
         frame.resize(key_count);
@@ -122,6 +129,15 @@ void DoomFirePreset::render(const KeyboardModel& model,
         return;
     }
 
+    // Keys catch fire. The simulation moves heat up a row every step (about
+    // 15 ms), so a one-off burst would be gone before the next frame showed
+    // it: instead a pressed key burns as a fuel source for a moment, fading,
+    // and the flames it feeds climb the board above it. A held key keeps
+    // burning until released.
+    for (const auto& press : presses) {
+        burning_.push_back({press.key_index, kBurnSeconds});
+    }
+
     if (last_time_ == 0.0) {
         last_time_ = time_seconds;
     }
@@ -131,6 +147,17 @@ void DoomFirePreset::render(const KeyboardModel& model,
     }
     simulate(delta);
     last_time_ = time_seconds;
+
+    for (auto& burn : burning_) {
+        igniteKey(burn.key, spark_intensity_ * std::clamp(burn.remaining / kBurnSeconds, 0.0, 1.0));
+        burn.remaining -= delta;
+    }
+    burning_.erase(std::remove_if(burning_.begin(), burning_.end(),
+                                  [](const Burn& b) { return b.remaining <= 0.0; }),
+                   burning_.end());
+    for (std::size_t key : fx_.held()) {
+        igniteKey(key, 0.9 * spark_intensity_);
+    }
 
     for (std::size_t key = 0; key < key_count; ++key) {
         RgbColor color{0, 0, 0};
@@ -142,15 +169,20 @@ void DoomFirePreset::render(const KeyboardModel& model,
         }
         frame.setColor(key, color);
     }
+
+    fx_.apply(frame, ReactiveFx::brightest(palette_, RgbColor{255, 220, 120}));
 }
 
+// The fire burns up the physical board: base row at the bottom (Ctrl, Space),
+// flames rising toward Esc and the F keys. The layout file lists keys in
+// packet order -- physical columns -- so this goes through GameBoard rather
+// than reading the file's rows as rows, which made the fire burn sideways
+// from the right-hand column.
 void DoomFirePreset::buildGrid(const KeyboardModel& model) {
-    const auto& layout = model.layout();
-    rows_ = layout.size();
-    cols_ = 0;
-    for (const auto& row : layout) {
-        cols_ = std::max<std::size_t>(cols_, row.size());
-    }
+    GameBoard board;
+    board.build(model);
+    rows_ = static_cast<std::size_t>(std::max(0, board.height()));
+    cols_ = static_cast<std::size_t>(std::max(0, board.width()));
     if (rows_ == 0 || cols_ == 0) {
         grid_built_ = false;
         return;
@@ -161,16 +193,11 @@ void DoomFirePreset::buildGrid(const KeyboardModel& model) {
     key_to_cell_.assign(model.keyCount(), -1);
 
     for (std::size_t r = 0; r < rows_; ++r) {
-        const auto& row = layout[r];
-        for (std::size_t c = 0; c < row.size(); ++c) {
-            const auto& label = row[c];
-            if (label == "NAN") {
-                continue;
-            }
-            if (auto index = model.indexForKey(label)) {
+        for (std::size_t c = 0; c < cols_; ++c) {
+            if (const auto key = board.index(static_cast<int>(c), static_cast<int>(r))) {
                 const std::size_t cell = r * cols_ + c;
-                cell_to_key_[cell] = static_cast<int>(*index);
-                key_to_cell_[*index] = static_cast<int>(cell);
+                cell_to_key_[cell] = static_cast<int>(*key);
+                key_to_cell_[*key] = static_cast<int>(cell);
             }
         }
     }
@@ -178,6 +205,26 @@ void DoomFirePreset::buildGrid(const KeyboardModel& model) {
     heat_.assign(cell_count, 0.0);
     grid_built_ = true;
 }
+
+void DoomFirePreset::igniteKey(std::size_t key, double heat) {
+    if (!grid_built_ || key >= key_to_cell_.size() || key_to_cell_[key] < 0) {
+        return;
+    }
+    const auto cell = static_cast<std::size_t>(key_to_cell_[key]);
+    const std::size_t r = cell / cols_;
+    const std::size_t c = cell % cols_;
+    auto warm = [&](std::size_t rr, std::size_t cc, double amount) {
+        if (rr >= rows_ || cc >= cols_) return;
+        double& h = heat_[rr * cols_ + cc];
+        h = std::max(h, std::clamp(amount, 0.0, 1.0));
+    };
+    warm(r, c, heat);
+    // A little fuel around it so the flame has body, not a single pixel.
+    warm(r + 1, c, heat * 0.8);
+    if (c > 0) warm(r, c - 1, heat * 0.55);
+    warm(r, c + 1, heat * 0.55);
+}
+
 
 void DoomFirePreset::ensurePalette() {
     if (!palette_.empty()) {
@@ -288,6 +335,10 @@ RgbColor DoomFirePreset::parseHexColor(const std::string& value) {
         return static_cast<std::uint8_t>((hexValue(value[idx]) << 4) | hexValue(value[idx + 1]));
     };
     return {hexComponent(1), hexComponent(3), hexComponent(5)};
+}
+
+void DoomFirePreset::setKeyActivityProvider(KeyActivityProviderPtr provider) {
+    fx_.attach(std::move(provider));
 }
 
 }  // namespace kb::cfg

@@ -4,6 +4,7 @@
 
 #include "keyboard_configurator/game_preset.hpp"  // GameBoard: physical grid
 #include "keyboard_configurator/preset.hpp"
+#include "keyboard_configurator/reactive_fx.hpp"
 #include "keyboard_configurator/types.hpp"
 
 namespace kb::cfg {
@@ -24,7 +25,11 @@ public:
     void render(const KeyboardModel& model, double time_seconds, KeyColorFrame& frame) override;
     [[nodiscard]] bool isAnimated() const noexcept override { return true; }
 
+    [[nodiscard]] bool reactsToKeys() const noexcept override { return fx_.enabled(); }
+    void setKeyActivityProvider(KeyActivityProviderPtr provider) override;
+
 private:
+    ReactiveFx fx_{ReactiveFx::Defaults{true, ReactiveFx::Style::Glow, 0.8, 9.0, 0.3, 1.0, true}};
     struct Drop {
         double position{0.0};  // head, in cells along the travel axis
         double speed{1.0};

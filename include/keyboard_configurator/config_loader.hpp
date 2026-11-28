@@ -92,6 +92,17 @@ struct RuntimeConfig {
     // Master brightness as a percentage, 0-100.
     int brightness{100};
 
+    // [device] reactive_frame_interval_ms: the frame interval used for a few
+    // seconds after a keypress when a visible layer reacts to typing, so an
+    // ambient frame_interval of 100 ms does not make reactions look choppy.
+    // 0 turns the boost off.
+    int reactive_frame_interval_ms{33};
+
+    // [device] min_send_interval_ms: the shortest gap allowed between two
+    // frames sent to the keyboard, whatever wakes the renderer. Cheap
+    // keyboard controllers can stall or reset under back-to-back reports.
+    int min_send_interval_ms{33};
+
     // [device] config_watch_mode: start watching the config file immediately
     // rather than waiting for a `watch on` command.
     bool config_watch_mode{false};

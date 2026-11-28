@@ -41,13 +41,14 @@ std::string StaticColorPreset::id() const {
 }
 
 void StaticColorPreset::configure(const ParameterMap& params) {
+    fx_.configure(params);
     if (auto it = params.find("color"); it != params.end()) {
         color_ = parseHexColor(it->second);
     }
 }
 
 EffectSchema StaticColorPreset::describe() const {
-    return {
+    EffectSchema described{
         "Static colour",
         "ambient",
         "One solid colour. The building block for backgrounds and highlighted keys.",
@@ -57,13 +58,23 @@ EffectSchema StaticColorPreset::describe() const {
                           "base for brighter layers on top."),
         },
     };
+    fx_.extendSchema(described);
+    return described;
 }
 
 void StaticColorPreset::render(const KeyboardModel& model,
                                double /*time_seconds*/,
                                KeyColorFrame& frame) {
+    fx_.update(model);
+
     (void)model;
     frame.fill(color_);
+
+    fx_.apply(frame, RgbColor{255, 255, 255});
+}
+
+void StaticColorPreset::setKeyActivityProvider(KeyActivityProviderPtr provider) {
+    fx_.attach(std::move(provider));
 }
 
 }  // namespace kb::cfg

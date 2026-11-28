@@ -164,7 +164,8 @@ public:
 private:
     void renderLoop();
     // False when the device did not take the frame (unplugged, resetting).
-    bool renderAndPush(double time_seconds);
+    // `force` sends even when the frame matches the last one sent.
+    bool renderAndPush(double time_seconds, bool force = false);
 
     // Nudges the render thread. Takes no lock so it is safe to call from
     // anywhere, including while engine_mutex_ is held.
@@ -262,6 +263,12 @@ private:
     std::atomic<bool> stop_{true};
     std::atomic<bool> dirty_{true};
     std::atomic<int> frame_interval_ms_{33};
+    std::atomic<int> reactive_frame_interval_ms_{33};
+    std::atomic<int> min_send_interval_ms_{33};
+    // The last payload the device accepted; an identical frame is not resent.
+    // Render thread only.
+    std::vector<std::uint8_t> last_payload_;
+    bool last_send_ok_{false};
     // Master brightness, 0-100, applied when the frame is encoded.
     std::atomic<int> brightness_{100};
     std::chrono::steady_clock::time_point start_time_;

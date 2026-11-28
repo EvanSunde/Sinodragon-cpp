@@ -4,6 +4,7 @@
 #include <string>
 
 #include "keyboard_configurator/preset.hpp"
+#include "keyboard_configurator/reactive_fx.hpp"
 
 namespace kb::cfg {
 
@@ -17,9 +18,14 @@ public:
     void render(const KeyboardModel& model,
                 double time_seconds,
                 KeyColorFrame& frame) override;
-    [[nodiscard]] bool isAnimated() const noexcept override { return false; }
+    // Static until a key is pressed, then animated while the light fades.
+    [[nodiscard]] bool isAnimated() const noexcept override { return fx_.active(); }
+
+    [[nodiscard]] bool reactsToKeys() const noexcept override { return fx_.enabled(); }
+    void setKeyActivityProvider(KeyActivityProviderPtr provider) override;
 
 private:
+    ReactiveFx fx_{ReactiveFx::Defaults{false, ReactiveFx::Style::Glow, 1.2, 9.0, 0.45, 1.0, true}};
     std::unordered_map<std::string, RgbColor> label_colors_;
     RgbColor background_{};
 };

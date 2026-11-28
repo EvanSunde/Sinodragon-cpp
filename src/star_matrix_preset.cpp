@@ -38,6 +38,7 @@ StarMatrixPreset::StarMatrixPreset() = default;
 std::string StarMatrixPreset::id() const { return "star_matrix"; }
 
 void StarMatrixPreset::configure(const ParameterMap& params) {
+    fx_.configure(params);
     if (auto it = params.find("star"); it != params.end()) {
         star_color_ = parseHexColor(it->second);
     }
@@ -53,14 +54,14 @@ void StarMatrixPreset::configure(const ParameterMap& params) {
 }
 
 EffectSchema StarMatrixPreset::describe() const {
-    return {
+    EffectSchema described{
         "Star field",
         "ambient",
         "Keys softly fade in and out like twinkling stars against a dark background.",
         {
-            schema::color("star", "#000000",
-                          "The colour a key glows at the peak of its twinkle. Defaults to black, "
-                          "so set it or nothing will show."),
+            schema::color("star", "#FFFFFF",
+                          "Colour of a star at full brightness. Stars fade in from the background "
+                          "colour to this and back."),
             schema::color("background", "#000000",
                           "The colour of keys between twinkles. A very dark tint makes the stars "
                           "stand out while keeping the board readable."),
@@ -72,6 +73,8 @@ EffectSchema StarMatrixPreset::describe() const {
                          "lower = slow, calm fades; 0 freezes the pattern."),
         },
     };
+    fx_.extendSchema(described);
+    return described;
 }
 
 std::uint32_t StarMatrixPreset::hash32(std::uint32_t x) {
@@ -86,6 +89,8 @@ std::uint32_t StarMatrixPreset::hash32(std::uint32_t x) {
 void StarMatrixPreset::render(const KeyboardModel& model,
                               double time_seconds,
                               KeyColorFrame& frame) {
+    fx_.update(model);
+
     const auto total = model.keyCount();
     if (frame.size() != total) {
         frame.resize(total);
@@ -114,6 +119,12 @@ void StarMatrixPreset::render(const KeyboardModel& model,
         c.b = mix8(background_.b, star_color_.b, b);
         frame.setColor(idx, c);
     }
+
+    fx_.apply(frame, star_color_);
+}
+
+void StarMatrixPreset::setKeyActivityProvider(KeyActivityProviderPtr provider) {
+    fx_.attach(std::move(provider));
 }
 
 } // namespace kb::cfg

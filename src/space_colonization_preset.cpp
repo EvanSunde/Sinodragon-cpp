@@ -57,6 +57,7 @@ std::string SpaceColonizationPreset::id() const { return "space_colonization"; }
 
 void SpaceColonizationPreset::configure(const ParameterMap& params)
 {
+    fx_.configure(params);
     auto setInt = [&](const char* k, int& v) { try { if(params.count(k)) v = std::stoi(params.at(k)); } catch(...) {} };
     auto setDbl = [&](const char* k, double& v) { try { if(params.count(k)) v = std::stod(params.at(k)); } catch(...) {} };
 
@@ -78,16 +79,14 @@ void SpaceColonizationPreset::configure(const ParameterMap& params)
     if (params.count("color_tip"))
         color_tip_ = parseHexColor(params.at("color_tip"));
 
-    if (params.count("reactive")) {
-        std::string v = params.at("reactive");
-        reactive_enabled_ = (v == "1" || v == "true" || v == "yes");
-    }
+    // On by default, as it always was; `reactive = false` turns it off.
+    reactive_enabled_ = fx_.enabled();
     reset();
 }
 
 EffectSchema SpaceColonizationPreset::describe() const
 {
-    return {
+    EffectSchema described{
         "Growing vines",
         "reactive",
         "Your first keypress plants a glowing root; each key you press next becomes a target the "
@@ -143,6 +142,8 @@ EffectSchema SpaceColonizationPreset::describe() const
                 .in("Advanced"),
         },
     };
+    fx_.extendSchema(described);
+    return described;
 }
 
 void SpaceColonizationPreset::reset()
@@ -168,7 +169,10 @@ void SpaceColonizationPreset::applyKeyActivityInjection(double now)
         }
     }
 
-    auto events = key_activity_provider_->recentEvents(0.1);
+    // Every press exactly once. A fixed 0.1 s window missed presses that fell
+    // between two slow frames and planted duplicates across two fast ones.
+    const auto events = std::move(pending_presses_);
+    pending_presses_.clear();
     for (const auto& ev : events) {
         if (ev.key_index >= xs_.size())
             continue;
@@ -272,6 +276,7 @@ void SpaceColonizationPreset::render(const KeyboardModel& model, double time, Ke
     if (real_dt < 0.0 || real_dt > 0.5) real_dt = 0.0;
     internal_time_ += real_dt;
 
+    pending_presses_ = fx_.update(model);
     applyKeyActivityInjection(internal_time_);
 
     if (internal_time_ - last_growth_time_ > growth_interval_) {
@@ -385,4 +390,9 @@ void SpaceColonizationPreset::buildCoords(const KeyboardModel& model)
     }
     coords_built_ = true;
 }
+void SpaceColonizationPreset::setKeyActivityProvider(KeyActivityProviderPtr provider) {
+    key_activity_provider_ = provider;
+    fx_.attach(std::move(provider));
+}
+
 } // namespace kb::cfg

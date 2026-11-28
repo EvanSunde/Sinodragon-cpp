@@ -41,6 +41,7 @@ KeyMapPreset::KeyMapPreset() = default;
 std::string KeyMapPreset::id() const { return "key_map"; }
 
 void KeyMapPreset::configure(const ParameterMap& params) {
+    fx_.configure(params);
     // background color optional
     if (auto it = params.find("background"); it != params.end()) {
         background_ = parseHexColor(it->second);
@@ -57,7 +58,7 @@ void KeyMapPreset::configure(const ParameterMap& params) {
 }
 
 EffectSchema KeyMapPreset::describe() const {
-    return {
+    EffectSchema described{
         "Key map",
         "utility",
         "Gives individual keys their own fixed colours (set as \"key.<Label>\" = \"#RRGGBB\") "
@@ -67,11 +68,15 @@ EffectSchema KeyMapPreset::describe() const {
                           "The colour of every key that has not been given its own colour."),
         },
     };
+    fx_.extendSchema(described);
+    return described;
 }
 
 void KeyMapPreset::render(const KeyboardModel& model,
                           double /*time_seconds*/,
                           KeyColorFrame& frame) {
+    fx_.update(model);
+
     const auto total = model.keyCount();
     if (frame.size() != total) {
         frame.resize(total);
@@ -82,6 +87,12 @@ void KeyMapPreset::render(const KeyboardModel& model,
             frame.setColor(*index, kv.second);
         }
     }
+
+    fx_.apply(frame, RgbColor{255, 255, 255});
+}
+
+void KeyMapPreset::setKeyActivityProvider(KeyActivityProviderPtr provider) {
+    fx_.attach(std::move(provider));
 }
 
 }  // namespace kb::cfg
