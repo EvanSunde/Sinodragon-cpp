@@ -164,6 +164,12 @@ const char* kConfig = R"(# hand-written, with a comment that must survive
     speed = 1.0
     zones = ["wasd"]
     blend = "add"
+
+# Hand-written and outside the UI's range: it loads, so it must not block saves.
+[profiles.legacy]
+  [[profiles.legacy.layers]]
+    type = "rainbow_wave"
+    speed = 9.0
 )";
 
 json::Value layer(const std::string& type, json::Object params) {
@@ -220,7 +226,9 @@ void testConfigModel(const ConfigLoader& loader, const fs::path& dir, const Keyb
     draft["zones"]["wasd"].push(Value("Q"));
 
     const auto issues = checkModel(draft, schemas, keyboard);
-    check(std::none_of(issues.begin(), issues.end(), [](const Issue& i) { return !i.warning; }), "the edited draft checks clean");
+    check(std::none_of(issues.begin(), issues.end(), [](const Issue& i) {
+              return !i.warning && i.path.rfind("profiles.legacy", 0) != 0;
+          }), "the edited draft checks clean");
 
     const SavePlan plan = planSave(draft, base, cfg, schemas);
     check(plan.files.count("calm.toml") && plan.files.count("fresh.toml"), "changed and new profiles get a file each");
@@ -430,6 +438,19 @@ void testWebServer(const ConfigLoader& loader, const fs::path& dir) {
     t["toml"] = Value("[[profiles.x.layers]\n");
     const Value syntax = body(http.response("POST", "/api/validate", {token, json}, t.dump()));
     check(syntax["issues"].array()[0]["line"].asNumber() == 1, "a TOML syntax error carries its line number");
+    Value same;
+    same["config"] = config;
+    const Value sv = body(http.response("POST", "/api/validate", {token, json}, same.dump()));
+    bool legacy_warned = false;
+    for (const auto& i : sv["issues"].array()) {
+        legacy_warned = legacy_warned || (i["path"].str() == "profiles.legacy.layers.0.params.speed" && i["level"].str() == "warn");
+    }
+    check(sv["ok"].asBool() && legacy_warned, "a problem already on disk is a note, not a blocker");
+    Value edited = config;
+    edited["profiles"]["legacy"]["layers"].array()[0]["params"]["speed"] = Value(8.0);
+    same["config"] = edited;
+    check(!body(http.response("POST", "/api/validate", {token, json}, same.dump()))["ok"].asBool(),
+          "changing it to another bad value blocks the save");
     Value saveReq;
     saveReq["config"] = bad;
     check(http.status("POST", "/api/save", {token, json}, saveReq.dump()) == 422, "an invalid config is never saved");

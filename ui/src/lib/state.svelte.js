@@ -4,7 +4,7 @@
 // live mode, pushes the edited profile to the keyboard.
 
 import { buildGeometry } from './layout.js';
-import { validateConfig } from './validate.js';
+import { validateConfig, downgradeExisting } from './validate.js';
 import { backend } from './backend.js';
 
 // Snapshots compare with sorted keys, so the order fields were added in
@@ -61,6 +61,7 @@ class LiveFrame {
 export const live = new LiveFrame();
 
 let history = [];
+let savedConfig = null; // parsed copy of what is on disk
 let coalesceKey = null;
 let coalesceTimer = 0;
 
@@ -74,6 +75,7 @@ export const hasErrors = () => allIssues().some((e) => e.level !== 'warn');
 function adopt(config) {
   app.draft = config;
   app.savedSnap = canon(config);
+  savedConfig = JSON.parse(JSON.stringify(config));
   history = [app.savedSnap];
   app.historyIndex = 0;
   app.historyLength = 1;
@@ -118,7 +120,7 @@ export async function boot() {
 }
 
 export function revalidate() {
-  app.errors = validateConfig(app.draft, effectsById(), labelSet());
+  app.errors = downgradeExisting(validateConfig(app.draft, effectsById(), labelSet()), app.draft, savedConfig);
   scheduleServerCheck();
 }
 

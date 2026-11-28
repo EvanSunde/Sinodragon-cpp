@@ -781,6 +781,37 @@ WebServer::Response WebServer::bootstrap(Runtime& runtime) {
 Value WebServer::validateModel(const Value& model, Runtime& runtime, bool run_loader) {
     const auto lookup = [this](const std::string& t) { return schemaFor(t); };
     auto issues = configmodel::checkModel(model, lookup, runtime.model());
+    // A problem that is already on disk loads today (the loader is lenient),
+    // so it is reported but does not block saving; only new ones do.
+    const Value current = configJson();
+    auto at = [](const Value& root, const std::string& path) {
+        const Value* v = &root;
+        std::stringstream ss(path);
+        std::string part;
+        while (std::getline(ss, part, '.')) {
+            if (v->isArray()) {
+                try {
+                    const std::size_t i = std::stoul(part);
+                    if (i >= v->array().size()) return Value();
+                    v = &v->array()[i];
+                } catch (...) {
+                    return Value();
+                }
+            } else {
+                if (!v->has(part)) return Value();
+                v = &(*v)[part];
+            }
+        }
+        return *v;
+    };
+    for (auto& issue : issues) {
+        if (issue.warning || issue.path.empty()) continue;
+        const Value now = at(model, issue.path);
+        if (!now.isNull() && now == at(current, issue.path)) {
+            issue.warning = true;
+            issue.message += " It is already in your config and loads, so it does not block saving.";
+        }
+    }
     const bool errors = std::any_of(issues.begin(), issues.end(), [](const auto& i) { return !i.warning; });
     Value out;
     if (!errors && run_loader) {

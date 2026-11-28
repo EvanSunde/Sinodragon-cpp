@@ -9,6 +9,7 @@ bound to a key, changed from a script, or wired into CI.
 
 ```bash
 sinodragon --daemon        # run it
+sinoctl ui                 # open the configurator
 sinoctl profile magma      # switch profiles
 sinoctl brightness 40      # dim it
 sinoctl game tetris start  # play something
@@ -22,6 +23,7 @@ sinoctl chroma status      # what a Chroma-enabled game is showing
 
 - [Install](#install)
 - [Running it](#running-it)
+- [The configurator](#the-configurator)
 - [Commands](#commands)
 - [Configuration](#configuration)
 - [Effects](#effects)
@@ -124,6 +126,7 @@ sinodragon [options] [config.toml]
   -s, --socket <path>   Control socket to listen on
       --no-socket       Do not listen for control commands
       --no-chroma       Do not serve the Chroma SDK REST API (port 54235)
+      --no-ui           Do not serve the configurator (`sinoctl ui`)
       --lock <path>     Single-instance lock file (default: socket path + .lock)
       --no-lock         Allow more than one instance (not recommended)
   -h, --help            Show this help
@@ -146,6 +149,111 @@ attached.
 
 SIGINT and SIGTERM blank the keyboard and exit cleanly rather than leaving the
 last frame frozen on it.
+
+## The configurator
+
+```bash
+sinoctl ui
+```
+
+opens a configurator served by the daemon itself: no extra service, no
+Electron, nothing to install. It opens in an app window of Chromium, Chrome,
+Brave, Edge or Vivaldi if one is installed, and in your default browser
+otherwise; `sinoctl ui --print` prints the address instead, and
+`SINODRAGON_BROWSER=firefox sinoctl ui` picks the browser.
+
+What it does:
+
+- **Live board.** The on-screen keyboard mirrors the real one frame by frame.
+  Hover a key for its label, keycode and the layer painting it. It says which
+  profile is showing and why ("kitty is mapped to it", "title rule YouTube").
+- **Profiles.** A gallery with animated previews rendered by the daemon with
+  the real effects, search, categories and favourites. Duplicate, rename,
+  delete (with undo), set as default, and import or export a profile as TOML:
+  paste a snippet anywhere, or drop a `.toml` file on the page.
+- **Layers.** Drag to reorder, hide, solo, blend mode and opacity, and target
+  zones or keys picked on the board. Every effect setting has a control drawn
+  from the effect's own description, a reset to its default, and an **ⓘ**
+  that explains what it does visually, with its range, its default and a
+  small "lower vs higher" preview. Randomize varies a layer within sensible
+  ranges.
+- **Effects.** All 27 effects with live previews and descriptions; add one
+  to a profile in one click.
+- **Zones.** Paint named zones by clicking or dragging across keys.
+- **Apps.** Every window you have focused, with one-click profile and shortcut
+  assignment; title rules with a tester that follows the window you have open;
+  shortcut overlays edited by clicking keys.
+- **Games and tools.** Start and stop games, drive the pomodoro timer, test
+  status lights and metrics, and switch the Chroma mode.
+
+**Live check and live update.** Every edit is checked as you type (unknown
+keys, values out of range, bad colours, labels not on the board), and the
+daemon runs its real config loader over the result a moment later. Problems
+show inline and in the badge at the top; nothing invalid is sent or saved.
+
+With **Live** on, every slider drag or colour change is shown on the keyboard
+at once: the profile you are editing is drawn in place of the window-driven
+one (settings are retuned in place, so a simulation is not restarted by a
+drag). It stays until you save, discard, or press *Resume automatic
+switching*. With Live off, edits only show on screen until you press
+**Apply** (or **Revert**). Either way nothing reaches your config files until
+you press **Save** (Ctrl+S); undo and redo are Ctrl+Z and Ctrl+Shift+Z, and
+Ctrl+K opens a command palette.
+
+### Where it saves
+
+Your hand-written `config.toml` is never rewritten, so its comments and
+layout stay yours. The configurator writes only what differs from it, into
+`profiles.d/` next to it:
+
+```
+~/.config/sinodragon/
+  config.toml                   yours, never touched
+  profiles.d/
+    deepfocus.toml              a profile you changed or created in the UI
+    ui.settings.toml            changed mappings, title rules, zones, shortcut
+                                sets, and a [remove] list of config.toml
+                                entries you deleted
+  ui-state.json                 favourites
+```
+
+Every `*.toml` in `profiles.d/` is merged over `config.toml`: files you write
+yourself first, then the ones the configurator manages (they start with a
+`# Managed by the Sinodragon configurator` line), each in alphabetical order.
+A profile, zone, mapping or shortcut set in a later file replaces the whole
+entry of the same name. Delete a managed file to fall back to `config.toml`.
+Hot reload watches `profiles.d/` too.
+
+### Security
+
+A server on localhost can be reached by any website you visit, so the
+configurator only listens on 127.0.0.1 and every request must carry a random
+token that changes each time the daemon starts. `sinoctl ui` gets it over the
+control socket (mode 0600) and passes it once in the address; the page trades
+it for an HttpOnly, SameSite=Strict cookie and removes it from the address
+bar. Requests whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>`
+(DNS rebinding), whose `Origin` is another site, or that a browser marks as
+cross-site are refused, POSTs must be JSON, and the page runs under a strict
+Content Security Policy.
+
+```toml
+[ui]
+  enabled = true   # set false to not serve it at all (or run with --no-ui)
+  port = 54236     # loopback only; the next free port is used if it is taken
+```
+
+### Working on the UI
+
+The UI is Svelte + Vite in `ui/`. Its build output (`ui/dist`, about 200 KB)
+is committed and embedded into the daemon at CMake time, so building the
+daemon never needs Node. After changing it:
+
+```bash
+npm --prefix ui ci
+npm --prefix ui run build                         # then rebuild the daemon
+npm --prefix ui run dev -- --mode mock            # fake data, no daemon needed
+SINODRAGON_URL="$(sinoctl ui --print)" npm --prefix ui run dev   # against the daemon
+```
 
 ---
 
@@ -173,6 +281,7 @@ The same commands work at the interactive prompt and through `sinoctl`.
 | `complete <profiles\|games\|commands>` | Names for shell completion |
 | `reload` | Re-read the config in place |
 | `watch <on\|off>` | Watch the config file for changes |
+| `ui` | The configurator's address (`sinoctl ui` opens it) |
 | `quit` | Shut the daemon down |
 
 `sinoctl` exits non-zero when the daemon rejects a command, so scripts can
@@ -304,7 +413,8 @@ Modifier tokens joined with `_`, any order and case: `ctrl`, `shift`, `alt`,
 
 ### Hot reload
 
-`reload`, or `config_watch_mode = true`, re-reads the config without dropping
+`reload`, or `config_watch_mode = true`, re-reads the config (and
+`profiles.d/`) without dropping
 the device handle or restarting the watchers. The active profile is kept if it
 still exists. A config that fails to parse is rejected and the running one is
 kept, so saving a half-written file will not black out your keyboard. Changing

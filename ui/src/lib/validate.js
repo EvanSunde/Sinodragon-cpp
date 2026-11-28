@@ -118,4 +118,20 @@ export function validateConfig(draft, effectsById, labels) {
   return errors;
 }
 
+// A problem already on disk loads today, so it should not block saving; only
+// what the user changed is held to the rules. Mirrors the daemon's check.
+export function downgradeExisting(errors, draft, saved) {
+  if (!saved) return errors;
+  const at = (root, path) => path.split('.').reduce((v, k) => (v == null ? undefined : v[k]), root);
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  return errors.map((e) => {
+    if (e.level === 'warn') return e;
+    const now = at(draft, e.path);
+    if (now !== undefined && same(now, at(saved, e.path))) {
+      return { ...e, level: 'warn', message: `${e.message} It is already in your config and loads, so it does not block saving.` };
+    }
+    return e;
+  });
+}
+
 export const errorsAt = (errors, prefix) => errors.filter((e) => e.path === prefix || e.path.startsWith(prefix + '.'));

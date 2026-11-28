@@ -991,7 +991,7 @@ std::string Runtime::cmdComplete(const std::string& args) {
         static const char* kCommands[] = {
             "help",  "status", "list",   "profiles", "profile", "brightness", "frame",
             "set",   "toggle", "game",   "metric",   "state",   "reload",     "watch",
-            "quit",  "complete", "pomodoro", "chroma",
+            "quit",  "complete", "pomodoro", "chroma", "ui",
         };
         for (const char* command : kCommands) {
             out << command << '\n';

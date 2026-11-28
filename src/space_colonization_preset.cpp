@@ -110,11 +110,11 @@ EffectSchema SpaceColonizationPreset::describe() const
             schema::real("growth_interval", 0.01, 0.5, 0.01, 0.05,
                          "Seconds between growth steps. Lower = the vine races out; higher = it "
                          "creeps."),
-            schema::real("lifespan", 0.0, 20.0, 0.5, 2.0,
+            schema::real("lifespan", 0.0, 30.0, 0.5, 2.0,
                          "Seconds a branch stays fully lit after it grows or a path through it "
                          "reaches a key. Higher = a lasting web; lower = vines vanish soon "
                          "after growing."),
-            schema::real("fade_time", 0.0, 10.0, 0.1, 1.0,
+            schema::real("fade_time", 0.0, 30.0, 0.1, 1.0,
                          "Seconds a branch takes to fade out once its lifespan is over. Higher = "
                          "slow, ghostly fades; 0 = it vanishes at once."),
             schema::color("color_root", "#FF3232",
