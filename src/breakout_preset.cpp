@@ -105,7 +105,7 @@ EffectSchema BreakoutPreset::describe() const {
                            "Brick colours, one per row from the top. With more rows than "
                            "colours the list starts again.")
                 .in("Colours"),
-            schema::color("color_paddle", "#50C8FF", "Colour of the paddle.").in("Colours"),
+            schema::color("color_paddle", "#50C8FF", "Colour of the paddle you move along the bottom row.").in("Colours"),
             schema::color("color_ball", "#FFFFFF",
                           "Colour of the ball. Pick one that stands out against the bricks.")
                 .in("Colours"),

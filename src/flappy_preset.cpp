@@ -88,7 +88,7 @@ EffectSchema FlappyPreset::describe() const {
                           "Colour of the bird, and of the score dots along the top row after a "
                           "crash.")
                 .in("Colours"),
-            schema::color("color_wall", "#28C85A", "Colour of the walls.").in("Colours"),
+            schema::color("color_wall", "#28C85A", "Colour of the walls that scroll in from the right.").in("Colours"),
             schema::color("color_dead", "#FF281E",
                           "Colour the whole board pulses after a crash.")
                 .in("Colours"),

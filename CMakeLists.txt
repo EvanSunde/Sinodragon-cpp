@@ -49,6 +49,7 @@ add_library(sinodragon_core STATIC
     src/key_activity_watcher.cpp
     src/input_devices.cpp
     src/preset_registry.cpp
+    src/preset_catalog.cpp
     src/effect_schema.cpp
     src/json.cpp
     src/config_model.cpp
@@ -166,6 +167,9 @@ enable_testing()
 add_executable(chroma_test tests/chroma_test.cpp)
 target_link_libraries(chroma_test PRIVATE sinodragon_core)
 add_test(NAME chroma COMMAND chroma_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+add_executable(ui_test tests/ui_test.cpp)
+target_link_libraries(ui_test PRIVATE sinodragon_core)
+add_test(NAME ui COMMAND ui_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 
 find_package(Threads REQUIRED)
 target_link_libraries(sinodragon_core PUBLIC Threads::Threads)

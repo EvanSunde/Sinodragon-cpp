@@ -227,6 +227,11 @@ bool WebServer::start() {
         if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0 && ::listen(fd, 32) == 0) {
             listen_fd_ = fd;
             port_ = port;
+            if (port == 0) {  // tests ask for any free port
+                socklen_t len = sizeof(addr);
+                ::getsockname(fd, reinterpret_cast<sockaddr*>(&addr), &len);
+                port_ = ntohs(addr.sin_port);
+            }
             break;
         }
         ::close(fd);
