@@ -48,6 +48,7 @@ void MatrixRainPreset::configure(const ParameterMap& params) {
         std::transform(dir.begin(), dir.end(), dir.begin(),
                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         horizontal_ = (dir == "right" || dir == "left" || dir == "horizontal");
+        reverse_ = (dir == "left" || dir == "up");
         // Recompute lanes: the travel axis changed.
         lanes_built_ = false;
     }
@@ -70,10 +71,10 @@ EffectSchema MatrixRainPreset::describe() const {
         "Drops of light with a bright head and fading tail fall down the keyboard, like the "
         "falling code in The Matrix.",
         {
-            schema::choice("direction", {"down", "right"}, "down",
+            schema::choice("direction", {"down", "up", "right", "left"}, "down",
                            "Which way the drops travel. Down falls from the top row to the "
-                           "bottom; right runs them along the rows like a ticker, which suits a "
-                           "wide keyboard."),
+                           "bottom and up rises from the bottom; right and left run them along "
+                           "the rows like a ticker, which suits a wide keyboard."),
             schema::real("speed", 0.5, 20.0, 0.5, 6.0,
                          "How fast drops travel, in keys per second. Higher = rushing rain; "
                          "lower = a slow trickle."),
@@ -106,7 +107,7 @@ void MatrixRainPreset::ensureLanes(const KeyboardModel& model) {
     }
     board_.build(model);
 
-    // One drop per lane; a lane is a column (falling) or a row (ticker).
+    // One drop per lane; a lane is a column (falling or rising) or a row (ticker).
     const int lane_count = horizontal_ ? board_.height() : board_.width();
     const int travel = horizontal_ ? board_.width() : board_.height();
 
@@ -149,7 +150,10 @@ void MatrixRainPreset::render(const KeyboardModel& model, double time_seconds,
         }
         Drop& drop = lanes_[lane];
         drop.active = true;
-        drop.position = horizontal_ ? kx : ky;
+        // Positions count from the edge drops enter at.
+        const double along = horizontal_ ? kx : ky;
+        const double travel = horizontal_ ? board_.width() : board_.height();
+        drop.position = reverse_ ? travel - 1.0 - along : along;
         drop.speed = speed_ * 1.25;
         drop.length = std::max(1.0, tail_ * 1.2);
     }
@@ -165,7 +169,7 @@ void MatrixRainPreset::render(const KeyboardModel& model, double time_seconds,
         Drop& drop = lanes_[lane];
 
         if (!drop.active) {
-            // Wait out the gap, then fall again from just off the top.
+            // Wait out the gap, then enter again from just off the edge.
             if (time_seconds >= drop.respawn_at && uniform(0.0, 1.0) < density_) {
                 drop.active = true;
                 drop.position = -uniform(0.0, 2.0);
@@ -188,11 +192,14 @@ void MatrixRainPreset::render(const KeyboardModel& model, double time_seconds,
         // drop glides down the board instead of jumping a key at a time.
         const int first = static_cast<int>(std::floor(drop.position - drop.length - 1.0));
         const int last = static_cast<int>(std::ceil(drop.position)) + 1;
-        for (int cell = std::max(0, first); cell <= std::min(travel - 1, last); ++cell) {
-            const double d = drop.position - cell;  // > 0: behind the head
+        for (int step = std::max(0, first); step <= std::min(travel - 1, last); ++step) {
+            const double d = drop.position - step;  // > 0: behind the head
             if (d <= -1.0 || d > drop.length + 1.0) {
                 continue;
             }
+            // Drops count forward from where they enter; up and left enter at
+            // the far edge.
+            const int cell = reverse_ ? travel - 1 - step : step;
             const int x = horizontal_ ? cell : static_cast<int>(lane);
             const int y = horizontal_ ? static_cast<int>(lane) : cell;
             const auto index = board_.index(x, y);

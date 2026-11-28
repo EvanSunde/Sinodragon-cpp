@@ -9,6 +9,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <utility>
 
 #include "keyboard_configurator/breakout_preset.hpp"
 #include "keyboard_configurator/keyboard_model.hpp"
@@ -182,6 +183,66 @@ void testBreakoutLives(const KeyboardModel& model) {
     check(game.livesLeft() == 3, "the serve key starts a new game with the current `lives`");
 }
 
+// --- matrix_rain -------------------------------------------------------------------
+
+// Follows each lane's drop head from frame to frame. Returns how many one-key
+// steps went the expected way (dx, dy) and how many went the opposite way.
+std::pair<int, int> rainSteps(const PresetRegistry& registry, const KeyboardModel& model,
+                              const std::string& direction, int dx, int dy) {
+    auto rain = registry.create("matrix_rain");
+    rain->configure({{"direction", direction}, {"density", "1"}, {"speed", "3"},
+                     {"speed_variance", "0"}, {"tail", "1"}, {"color_head", "#FFFFFF"},
+                     {"color_tail", "#002000"}, {"background", "#000000"}});
+    const bool horizontal = dx != 0;
+    const std::size_t lanes = horizontal ? model.gridHeight() : model.gridWidth();
+    KeyColorFrame frame(model.keyCount());
+    auto heads = [&] {
+        // Position along each lane of its brightest key (the head), or -1.
+        // Heads glide between keys, so they are a blend rather than pure
+        // white; anything brighter than the dim tail counts.
+        std::vector<int> out(lanes, -1);
+        std::vector<int> best(lanes, 200);
+        for (std::size_t k = 0; k < frame.size(); ++k) {
+            if (model.keyLabels()[k] == "NAN") continue;
+            const auto cell = model.gridCell(k);
+            const std::size_t lane = horizontal ? cell.y : cell.x;
+            const int b = brightness(frame.color(k));
+            if (b > best[lane]) {
+                best[lane] = b;
+                out[lane] = static_cast<int>(horizontal ? cell.x : cell.y);
+            }
+        }
+        return out;
+    };
+    const int forward = horizontal ? dx : dy;
+    int with = 0, against = 0;
+    rain->render(model, 1.0, frame);
+    auto before = heads();
+    for (int i = 1; i <= 100; ++i) {
+        rain->render(model, 1.0 + i * 0.1, frame);  // 0.3 keys per frame
+        const auto now = heads();
+        for (std::size_t lane = 0; lane < lanes; ++lane) {
+            if (before[lane] < 0 || now[lane] < 0) continue;
+            const int moved = now[lane] - before[lane];
+            if (moved == forward) ++with;
+            if (moved == -forward) ++against;
+        }
+        before = now;
+    }
+    return {with, against};
+}
+
+void testMatrixRainDirections(const PresetRegistry& registry, const KeyboardModel& model) {
+    const struct { const char* name; int dx, dy; } cases[] = {
+        {"down", 0, 1}, {"up", 0, -1}, {"right", 1, 0}, {"left", -1, 0}};
+    for (const auto& c : cases) {
+        const auto [with, against] = rainSteps(registry, model, c.name, c.dx, c.dy);
+        check(with > 10 && against == 0, std::string("matrix_rain ") + c.name + " moves " + c.name +
+                                             " (" + std::to_string(with) + " steps, " +
+                                             std::to_string(against) + " backwards)");
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -193,6 +254,7 @@ int main(int argc, char** argv) {
     testStarMatrixDefault(registry, model);
     testSystemMeterCustomCase(registry, model);
     testBreakoutLives(model);
+    testMatrixRainDirections(registry, model);
 
     std::cout << (failures == 0 ? "\nAll checks passed.\n" : "\n" + std::to_string(failures) + " check(s) failed.\n");
     return failures == 0 ? 0 : 1;

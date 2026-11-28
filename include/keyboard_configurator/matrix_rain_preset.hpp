@@ -50,6 +50,7 @@ private:
     double density_{0.6};      // fraction of lanes active at once
     double tail_{3.0};         // trail length in cells
     bool horizontal_{false};
+    bool reverse_{false};  // up / left: travel towards the top or the left
 
     RgbColor color_head_{200, 255, 200};
     RgbColor color_tail_{0, 255, 70};
