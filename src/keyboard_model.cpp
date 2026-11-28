@@ -49,6 +49,24 @@ KeyboardModel::KeyboardModel(std::string name,
       interface_usage_page_(interface_usage_page),
       interface_usage_(interface_usage) {
     layout_ = flattenLayout(layout, key_labels_, key_to_index_);
+
+    std::size_t widest = 0;
+    for (const auto& row : layout_) {
+        widest = std::max(widest, row.size());
+    }
+    column_major_ = layout_.size() > widest;
+    grid_width_ = column_major_ ? layout_.size() : widest;
+    grid_height_ = column_major_ ? widest : layout_.size();
+    grid_cells_.reserve(key_labels_.size());
+    for (std::size_t r = 0; r < layout_.size(); ++r) {
+        for (std::size_t c = 0; c < layout_[r].size(); ++c) {
+            grid_cells_.push_back(column_major_ ? GridCell{r, c} : GridCell{c, r});
+        }
+    }
+}
+
+KeyboardModel::GridCell KeyboardModel::gridCell(std::size_t key_index) const {
+    return key_index < grid_cells_.size() ? grid_cells_[key_index] : GridCell{};
 }
 
 std::optional<std::size_t> KeyboardModel::indexForKey(const std::string& label) const {

@@ -84,15 +84,9 @@ bool PreviewTransport::shouldTranspose(const KeyboardModel& model) const {
     if (!transpose_auto_) {
         return transpose_;
     }
-    // A layout with far more rows than columns is really storing columns --
-    // the packet order runs down the board. Flip it so the preview looks like
-    // a keyboard.
-    const auto& layout = model.layout();
-    std::size_t widest = 0;
-    for (const auto& row : layout) {
-        widest = std::max(widest, row.size());
-    }
-    return layout.size() > widest;
+    // A column-major layout runs down the board; flip it so the preview looks
+    // like a keyboard.
+    return model.isColumnMajor();
 }
 
 bool PreviewTransport::sendFrame(const KeyboardModel& model,

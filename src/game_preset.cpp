@@ -8,48 +8,17 @@
 namespace kb::cfg {
 
 void GameBoard::build(const KeyboardModel& model) {
-    const auto& layout = model.layout();
-    width_ = 0;
-    height_ = 0;
-    cell_to_key_.clear();
-    if (layout.empty()) {
-        return;
-    }
-
-    std::size_t widest = 0;
-    for (const auto& row : layout) {
-        widest = std::max(widest, row.size());
-    }
-
-    // More layout rows than columns means the file is storing columns, so the
-    // physical board is the transpose of it.
-    const bool transposed = layout.size() > widest;
-    width_ = static_cast<int>(transposed ? layout.size() : widest);
-    height_ = static_cast<int>(transposed ? widest : layout.size());
-
+    width_ = static_cast<int>(model.gridWidth());
+    height_ = static_cast<int>(model.gridHeight());
     cell_to_key_.assign(static_cast<std::size_t>(width_) * height_, -1);
 
-    // Running offset, because layout rows are not required to be equal length.
-    std::vector<std::size_t> row_offsets(layout.size(), 0);
-    std::size_t offset = 0;
-    for (std::size_t r = 0; r < layout.size(); ++r) {
-        row_offsets[r] = offset;
-        offset += layout[r].size();
-    }
-
-    for (int y = 0; y < height_; ++y) {
-        for (int x = 0; x < width_; ++x) {
-            const std::size_t row = static_cast<std::size_t>(transposed ? x : y);
-            const std::size_t col = static_cast<std::size_t>(transposed ? y : x);
-            if (row >= layout.size() || col >= layout[row].size()) {
-                continue;
-            }
-            if (layout[row][col] == "NAN") {
-                continue;
-            }
-            cell_to_key_[static_cast<std::size_t>(y) * width_ + x] =
-                static_cast<int>(row_offsets[row] + col);
+    const auto& labels = model.keyLabels();
+    for (std::size_t key = 0; key < labels.size(); ++key) {
+        if (labels[key] == "NAN") {
+            continue;
         }
+        const auto cell = model.gridCell(key);
+        cell_to_key_[cell.y * static_cast<std::size_t>(width_) + cell.x] = static_cast<int>(key);
     }
 }
 

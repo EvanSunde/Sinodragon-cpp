@@ -28,8 +28,8 @@ public:
 //
 // Layout files list keys in packet order, which on this hardware runs down the
 // physical columns. Games want physical space -- "up" should look like up -- so
-// the board transposes when it detects a column-major layout, exactly as the
-// terminal preview does.
+// the board is built from KeyboardModel's physical grid, which transposes a
+// column-major layout exactly as the terminal preview and geometric effects do.
 class GameBoard {
 public:
     void build(const KeyboardModel& model);

@@ -361,32 +361,20 @@ void SpaceColonizationPreset::cleanupDeadNodes(double now)
 
 void SpaceColonizationPreset::buildCoords(const KeyboardModel& model)
 {
-    const auto& layout = model.layout();
-    size_t total = model.keyCount();
+    const size_t total = model.keyCount();
     xs_.resize(total);
     ys_.resize(total);
 
-    // 1. Calculate the actual grid dimensions
-    double max_rows = static_cast<double>(layout.size());
-    double max_cols = 0;
-    for (const auto& r : layout) {
-        max_cols = std::max(max_cols, static_cast<double>(r.size()));
-    }
-
-    // 2. Use a single scale factor to maintain a 1:1 aspect ratio.
-    // This prevents the "stretched" look where growth moves faster horizontally.
-    double scale = std::max(max_rows, max_cols);
+    // A single scale factor keeps a 1:1 aspect ratio, so growth does not move
+    // faster along one axis. Cells are physical, so y is down the board.
+    double scale = static_cast<double>(std::max(model.gridWidth(), model.gridHeight()));
     if (scale < 1.0)
         scale = 1.0;
 
-    size_t idx = 0;
-    for (size_t r = 0; r < layout.size(); ++r) {
-        for (size_t c = 0; c < layout[r].size(); ++c) {
-            // Mapping keys into a consistent coordinate space
-            xs_[idx] = static_cast<double>(c) / scale;
-            ys_[idx] = static_cast<double>(r) / scale;
-            idx++;
-        }
+    for (size_t idx = 0; idx < total; ++idx) {
+        const auto cell = model.gridCell(idx);
+        xs_[idx] = static_cast<double>(cell.x) / scale;
+        ys_[idx] = static_cast<double>(cell.y) / scale;
     }
     coords_built_ = true;
 }

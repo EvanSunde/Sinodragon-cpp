@@ -1,0 +1,92 @@
+// Effect behaviour: what presets actually draw, on the shipped layout.
+//
+//   ctest --test-dir build        (or: build/presets_test tests)
+
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <string>
+
+#include "keyboard_configurator/keyboard_model.hpp"
+#include "keyboard_configurator/preset_catalog.hpp"
+
+using namespace kb::cfg;
+namespace fs = std::filesystem;
+
+namespace {
+
+int failures = 0;
+
+void check(bool ok, const std::string& what) {
+    std::cout << (ok ? "ok    " : "FAIL  ") << what << '\n';
+    if (!ok) {
+        ++failures;
+    }
+}
+
+KeyboardModel loadLayout(const fs::path& csv) {
+    KeyboardModel::Layout layout;
+    std::ifstream in(csv);
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.empty()) continue;
+        KeyboardModel::LayoutRow row;
+        std::stringstream ss(line);
+        std::string cell;
+        while (std::getline(ss, cell, ',')) row.push_back(cell);
+        layout.push_back(std::move(row));
+    }
+    return KeyboardModel("Test", 1, 2, {8, 10}, 400, std::move(layout));
+}
+
+int brightness(RgbColor c) { return c.r + c.g + c.b; }
+
+RgbColor colorOf(const KeyboardModel& model, const KeyColorFrame& frame, const std::string& key) {
+    return frame.color(*model.indexForKey(key));
+}
+
+// --- Physical orientation -------------------------------------------------------
+
+void testOrientation(const PresetRegistry& registry, const KeyboardModel& model) {
+    // The shipped layout lists keys column by column.
+    check(model.isColumnMajor(), "the shipped layout is column-major");
+    check(model.gridWidth() == 16 && model.gridHeight() == 6, "its physical grid is 16 wide, 6 high");
+    const auto esc = model.gridCell(*model.indexForKey("Esc"));
+    const auto ctrl = model.gridCell(*model.indexForKey("Ctrl"));
+    const auto right = model.gridCell(*model.indexForKey("Right"));
+    check(esc.x == 0 && esc.y == 0, "Esc is top left");
+    check(ctrl.x == 0 && ctrl.y == 5, "Ctrl is bottom left");
+    check(right.x == 15 && right.y == 5, "Right is bottom right");
+
+    // One fire step lights only the bottom two physical rows.
+    auto fire = registry.create("doom_fire");
+    fire->configure({{"spark_chance", "1"}, {"spark_intensity", "1"}, {"cooling", "0"}, {"step_interval", "0.1"}});
+    KeyColorFrame frame(model.keyCount());
+    fire->render(model, 1.0, frame);
+    fire->render(model, 1.15, frame);
+    const int dark = brightness({7, 7, 7});
+    check(brightness(colorOf(model, frame, "Ctrl")) > 200 && brightness(colorOf(model, frame, "Left")) > 200,
+          "doom_fire ignites the bottom row (Ctrl, Left)");
+    const auto& labels = model.keyLabels();
+    int lit_ctrl = 0;
+    for (std::size_t i = 0; i < labels.size(); ++i) {
+        if (labels[i] == "Ctrl" && brightness(frame.color(i)) > 200) ++lit_ctrl;
+    }
+    check(lit_ctrl == 2, "doom_fire lights both Ctrl keys, not just the first");
+    check(brightness(colorOf(model, frame, "Esc")) <= dark && brightness(colorOf(model, frame, "Del")) <= dark,
+          "doom_fire has not reached the top row (Esc, Del) after one step");
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    const fs::path tests = argc > 1 ? argv[1] : "tests";
+    const KeyboardModel model = loadLayout(tests / ".." / "configs" / "example_layout.csv");
+    const PresetRegistry registry = builtinPresets();
+
+    testOrientation(registry, model);
+
+    std::cout << (failures == 0 ? "\nAll checks passed.\n" : "\n" + std::to_string(failures) + " check(s) failed.\n");
+    return failures == 0 ? 0 : 1;
+}
