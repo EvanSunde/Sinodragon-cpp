@@ -43,6 +43,8 @@
     return Number(n).toFixed(dec);
   }
   let dragFrom = -1;
+  // An open choice whose custom value is a colour (reactive_color, chroma fill).
+  const colorCustom = $derived(p.custom === 'color' || p.key.includes('color'));
   let pick = $state(-1);
 </script>
 
@@ -141,10 +143,10 @@
           <button type="button" role="radio" aria-checked={v === o} class:on={v === o} onclick={() => set(o, false)}>{o}</button>
         {/each}
         <button type="button" role="radio" aria-checked={custom} class:on={custom}
-          onclick={() => { if (!custom) set(p.key.includes('color') ? '#FFFFFF' : '', false); }}>{p.key.includes('color') ? 'colour' : 'custom'}</button>
+          onclick={() => { if (!custom) set(colorCustom ? '#FFFFFF' : '', false); }}>{colorCustom ? 'colour' : 'custom'}</button>
       </div>
       {#if custom}
-        {#if p.key.includes('color')}
+        {#if colorCustom}
           <div class="color-row">
             <label class="swatch" style="background:{/^#[0-9a-f]{6}$/i.test(v) ? v : '#000'}">
               <input type="color" value={/^#[0-9a-f]{6}$/i.test(v) ? v : '#ffffff'} aria-label="{p.key} colour picker" oninput={(e) => set(e.currentTarget.value, true)} />
@@ -180,7 +182,7 @@
       {#if onpick}<button class="btn sm" type="button" onclick={() => onpick(p.key, list)}><Icon name="target" size={13} /> Pick on board</button>{/if}
     </div>
   {:else}
-    <input {id} class="input" value={v ?? ''} oninput={(e) => set(e.currentTarget.value, true)} />
+    <input {id} class="input" value={v ?? ''} placeholder={p.placeholder || ''} spellcheck="false" oninput={(e) => set(e.currentTarget.value, true)} />
   {/if}
 
   {#if err}<div class="msg err" role="alert"><Icon name="alert" size={12} /> {err.message}</div>

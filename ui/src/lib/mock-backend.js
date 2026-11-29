@@ -81,6 +81,7 @@ export function mockBackend() {
       const hex = (h) => { const c = document.createElement('canvas').getContext('2d'); c.fillStyle = h; return c.fillStyle; };
       return { seed: s, palettes: hs.map((h, i) => ({ harmony: h, values: { colors: ['#050208', hex(hue(i * 40)), hex(hue(i * 40 + 120))] } })) };
     },
+    async led() {},
     async testPress() { return { key: 'F' }; },
   };
 }

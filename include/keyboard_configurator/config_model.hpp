@@ -127,6 +127,11 @@ struct Issue {
                                             const KeyboardModel& keyboard);
 [[nodiscard]] json::Value issuesToJson(const std::vector<Issue>& issues);
 
+// The daemon-wide settings the configurator edits ([device] LED correction
+// and timing, [theme], [hypr], [chroma]): type, range, default, help, and
+// whether a change applies live, on reload or on restart.
+[[nodiscard]] json::Value settingsSchemaJson();
+
 // A parameter value as configure() expects it: numbers, booleans and strings
 // as text, arrays comma-joined. Matches what the TOML loader produces.
 [[nodiscard]] std::string paramToString(const json::Value& value);

@@ -349,6 +349,42 @@ void testConfigModel(const ConfigLoader& loader, const fs::path& dir, const Keyb
     check(std::any_of(slow_issues.begin(), slow_issues.end(), [](const Issue& i) { return i.path == "device.transition_ms" && !i.warning; }),
           "an out-of-range timing is an error");
 
+    // LED correction and the other daemon settings save the same way.
+    Value led = reloaded;
+    led["device"]["color_balance"] = Value(json::Array{Value(1.0), Value(0.9), Value(0.7)});
+    led["device"]["gamma"] = Value(2.0);
+    led["chroma"]["mode"] = Value("layer");
+    led["chroma"]["fill"] = Value("#202020");
+    led["theme"]["enabled"] = Value(false);
+    led["hypr"]["window_source"] = Value("niri");
+    const auto led_plan = planSave(led, base, cfg, schemas);
+    const std::string led_settings = led_plan.files.count(kSettingsFile) ? led_plan.files.at(kSettingsFile).value_or("") : "";
+    check(led_settings.find("color_balance = [1.0, 0.9, 0.7]") != std::string::npos && led_settings.find("gamma = 2.0") != std::string::npos,
+          "colour balance and gamma are written as TOML numbers");
+    check(led_settings.find("[chroma]\n  mode = \"layer\"\n  fill = \"#202020\"") != std::string::npos &&
+              led_settings.find("[theme]\n  enabled = false") != std::string::npos &&
+              led_settings.find("[hypr]\n  window_source = \"niri\"") != std::string::npos,
+          "chroma, theme and window settings are written section by section");
+    const RuntimeConfig led_loaded = loader.loadFromFile(cfg, led_plan.files);
+    check(std::abs(led_loaded.color_balance[2] - 0.7) < 1e-9 && std::abs(led_loaded.gamma - 2.0) < 1e-9,
+          "the loader reads saved colour balance and gamma");
+    check(led_loaded.chroma.mode == "layer" && led_loaded.warnings.empty(), "the loader reads the other settings cleanly");
+    check(led_loaded.model.vendorId() == 1 && led_loaded.model.productId() == 2, "device identity still comes from config.toml");
+    Value bad_led = led;
+    bad_led["device"]["color_balance"] = Value(json::Array{Value(1.0), Value(0.9)});
+    bad_led["device"]["gamma"] = Value(5.0);
+    bad_led["chroma"]["fill"] = Value("purple");
+    const auto led_issues = checkModel(bad_led, schemas, keyboard);
+    auto errorAt = [&](const char* path) {
+        return std::any_of(led_issues.begin(), led_issues.end(), [&](const Issue& i) { return i.path == path && !i.warning; });
+    };
+    check(errorAt("device.color_balance"), "a colour balance without three numbers is an error");
+    check(errorAt("device.gamma"), "a gamma above 3 is an error");
+    check(errorAt("chroma.fill"), "a Chroma fill that is not a choice or a colour is an error");
+    check(reloaded.has("device_identity") && reloaded["device_identity"]["vendor_id"].asNumber() == 1,
+          "device identity is shown for reference");
+    check(led_settings.find("vendor_id") == std::string::npos, "device identity is never written");
+
     // A syntax error names the file and line.
     std::string message;
     try {
@@ -548,6 +584,17 @@ void testWebServer(const ConfigLoader& loader, const fs::path& dir) {
     bool noted = false;
     for (const auto& i : gv["issues"].array()) noted = noted || (i["level"].str() == "warn" && i["message"].str().find("@nosuchcolour") != std::string::npos);
     check(gv["ok"].asBool() && noted, "an unknown wallpaper colour is a note (the loader uses @accent)");
+
+    // Live LED correction from the sliders, and the settings schema.
+    check(http.status("POST", "/api/led", {token, json}, R"({"color_balance":[1,0.9,0.7],"gamma":2})") == 200,
+          "colour balance and gamma apply live");
+    check(http.status("POST", "/api/led", {token, json}, R"({"color_balance":[1,0.9],"gamma":2})") == 422,
+          "a live colour balance needs three numbers");
+    bool has_gamma = false;
+    for (const auto& st : configmodel::settingsSchemaJson().array()) {
+        has_gamma = has_gamma || (st["key"].str() == "gamma" && st["min"].asNumber() == 1 && st["max"].asNumber() == 3);
+    }
+    check(has_gamma, "the settings schema describes gamma with the loader's range");
 
     // A pretend keypress for previewing reactions reaches the key bus.
     const auto before_press = runtime.keyActivity()->latestSequence();

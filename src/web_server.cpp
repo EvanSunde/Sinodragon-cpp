@@ -606,6 +606,15 @@ WebServer::Response WebServer::api(const Request& request, Runtime& runtime) {
     }
     if (p == "/api/preview") return preview(body, runtime);
     if (p == "/api/palettes") return palettes(body, runtime);
+    if (p == "/api/led") {
+        // Live colour balance and gamma while a slider moves; saving writes
+        // them to the config, and a reload re-applies whatever is saved.
+        const auto& rgb = body["color_balance"].array();
+        if (rgb.size() != 3) return error(422, "color_balance must be three numbers.");
+        const double balance[3] = {rgb[0].asNumber(1), rgb[1].asNumber(1), rgb[2].asNumber(1)};
+        runtime.setLedCorrection(balance, body["gamma"].asNumber(1.0));
+        return jsonResponse(Value(json::Object{}));
+    }
     if (p == "/api/test-press") {
         // A synthetic keypress, so a reaction can be previewed without typing.
         // It goes through the same bus as real presses, so the keyboard and
@@ -786,6 +795,7 @@ WebServer::Response WebServer::bootstrap(Runtime& runtime) {
     }
     out["keycodes"] = keycodes;
     out["config"] = configJson();
+    out["settings"] = configmodel::settingsSchemaJson();
     out["status"] = statusJson(runtime);
     Value recent{json::Array{}};
     for (const auto& w : runtime.recentWindows()) {

@@ -284,6 +284,14 @@ private:
     // channel, rebuilt when the settings change; empty when neutral.
     std::vector<std::uint8_t> led_lut_[3];
     void setLedCorrectionLocked(const double balance[3], double gamma);
+
+public:
+    // LED colour balance (0-1 per channel) and gamma (1-3), applied to what is
+    // sent to the keyboard only. For the configurator's live sliders; a
+    // reload puts back what the config says.
+    void setLedCorrection(const double balance[3], double gamma);
+
+private:
     // Crossfade state; guarded by engine_mutex_. last_output_ is what was
     // last sent, fade_from_ the snapshot the current fade starts from.
     KeyColorFrame last_output_;

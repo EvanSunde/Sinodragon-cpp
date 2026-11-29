@@ -109,6 +109,7 @@ function realBackend() {
     },
     async saveUi(state) { return request('/api/ui-state', state); },
     async palettes(effect, opts = {}) { return request('/api/palettes', { effect, ...opts }); },
+    async led(color_balance, gamma) { return request('/api/led', { color_balance, gamma }); },
     async testPress(key) { return request('/api/test-press', key ? { key } : {}); },
   };
 }

@@ -308,7 +308,8 @@ RuntimeConfig ConfigLoader::loadFromFile(const std::string& path,
     // built-in palette, so a themed config always loads.
     Theme theme = Theme::fallback();
     if (tbl["theme"]["enabled"].value_or(true)) {
-        if (auto source = tbl["theme"]["source"].value<std::string>()) {
+        // An empty source means "find it", like no source at all.
+        if (auto source = tbl["theme"]["source"].value<std::string>(); source && !source->empty()) {
             std::string error;
             if (auto loaded = Theme::fromFile(*source, &error)) {
                 theme = std::move(*loaded);

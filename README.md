@@ -189,6 +189,14 @@ What it does:
   row of `@accent`-style wallpaper colours. **Randomize** takes its colours
   from a fresh wallpaper palette. Settings shows the theme source and its LED
   colours.
+- **Settings.** LED correction (red, green and blue balance and gamma, with
+  *Neutral*, *Tame blue* and *Budget keyboard* presets) applies to the
+  keyboard as you drag, with white, grey-ramp and colour-bar test patterns to
+  judge it by. Also timing, hot reload, the wallpaper colours file, window
+  switching and Chroma games. Each says whether it applies at once, on save,
+  or after a restart. The keyboard's identity (vendor and product id, packet
+  layout, layout files) is shown but never edited, so a slip cannot lose the
+  keyboard.
 - **Effects.** All 27 effects with live previews and descriptions; add one
   to a profile in one click.
 - **Zones.** Paint named zones by clicking or dragging across keys.
@@ -223,9 +231,10 @@ layout stay yours. The configurator writes only what differs from it, into
   config.toml                   yours, never touched
   profiles.d/
     deepfocus.toml              a profile you changed or created in the UI
-    ui.settings.toml            changed mappings, title rules, zones, shortcut
-                                sets, and a [remove] list of config.toml
-                                entries you deleted
+    ui.settings.toml            changed settings ([device] LED correction and
+                                timing, [theme], [hypr], [chroma]), mappings,
+                                title rules, zones, shortcut sets, and a
+                                [remove] list of config.toml entries you deleted
   ui-state.json                 favourites
 ```
 

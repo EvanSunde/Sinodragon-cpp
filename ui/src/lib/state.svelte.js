@@ -12,7 +12,8 @@ import { backend } from './backend.js';
 export function canon(v) {
   if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']';
   if (v && typeof v === 'object') {
-    return '{' + Object.keys(v).filter((k) => v[k] !== undefined && k !== 'source').sort()
+    // A profile's `source` (config or ui) is bookkeeping, not content.
+    return '{' + Object.keys(v).filter((k) => v[k] !== undefined && !(k === 'source' && 'layers' in v)).sort()
       .map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}';
   }
   return JSON.stringify(v ?? null);
@@ -51,6 +52,7 @@ export const app = $state({
   historyLength: 0,
   saving: false,
   warnings: [],
+  settingsSchema: [],
 });
 
 // Live keyboard frame, replaced wholesale ~30 times a second, so it is raw
@@ -94,6 +96,7 @@ export async function boot() {
     app.favorites = init.ui?.favorites ?? [];
     app.tags = init.ui?.tags ?? {};
     app.warnings = init.warnings ?? [];
+    app.settingsSchema = init.settings ?? [];
     adopt(init.config);
     app.editing = init.status.profile && init.config.profiles[init.status.profile]
       ? init.status.profile : Object.keys(init.config.profiles)[0];
@@ -120,7 +123,7 @@ export async function boot() {
 }
 
 export function revalidate() {
-  app.errors = downgradeExisting(validateConfig(app.draft, effectsById(), labelSet()), app.draft, savedConfig);
+  app.errors = downgradeExisting(validateConfig(app.draft, effectsById(), labelSet(), app.settingsSchema), app.draft, savedConfig);
   scheduleServerCheck();
 }
 
@@ -260,6 +263,8 @@ export async function save() {
 
 export function discard() {
   adopt(JSON.parse(app.savedSnap));
+  // Sliders that act live (LED correction) go back to what is saved too.
+  if (app.draft.device?.color_balance) backend.led(app.draft.device.color_balance, app.draft.device.gamma ?? 1).catch(() => {});
   app.serverIssues = [];
   if (app.status.live_profile) backend.liveClear().catch(() => {});
   app.appliedSnap = app.editing ? canon(app.draft.profiles[app.editing]) : '';

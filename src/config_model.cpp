@@ -22,14 +22,87 @@ using json::Value;
 
 namespace {
 
-// The [device] keys the configurator edits, with the loader's defaults.
-const std::pair<const char*, int> kDeviceTiming[] = {
-    {"frame_interval_ms", 33},
-    {"reactive_frame_interval_ms", 33},
-    {"min_send_interval_ms", 33},
-    {"transition_ms", 350},
-    {"brightness", 100},
+// Daemon-wide settings the configurator edits: section, key, kind, the
+// loader's default and clamp, and what it does. Hardware identity (vendor
+// and product id, packet layout, layout files, transport) is deliberately
+// not here, so a slip in the UI can never lose the keyboard.
+enum class Kind { Int, Float, Bool, String, Enum, Balance };
+struct Setting {
+    const char* section;
+    const char* key;
+    Kind kind;
+    double def_num;
+    const char* def_text;
+    double min;
+    double max;
+    double step;
+    std::vector<std::string> options;
+    const char* label;
+    const char* help;
+    const char* applies;  // "live", "reload" or "restart"
+    bool open;            // Enum: other values allowed (fill takes #RRGGBB)
 };
+
+const std::vector<Setting>& settings() {
+    static const std::vector<Setting> list = {
+        {"device", "color_balance", Kind::Balance, 1, "", 0, 1, 0.01, {}, "Colour balance",
+         "How bright each LED colour may get, red, green and blue, from 0 to 1. Cheap boards often "
+         "have a blue (and so purple) that swamps everything; turn blue and a little green down "
+         "until white looks white.", "live", false},
+        {"device", "gamma", Kind::Float, 1.0, "", 1.0, 3.0, 0.05, {}, "Gamma",
+         "LEDs are linear, eyes are not. Higher = dark and mid colours get darker, so gradients "
+         "and dim backgrounds look like they do on screen instead of washed out. 1 = off; 2 to 2.2 "
+         "suits most keyboards.", "live", false},
+        {"device", "frame_interval_ms", Kind::Int, 33, "", 1, 1000, 1, {}, "Frame interval",
+         "Milliseconds between frames for animated effects. Lower = smoother motion but more USB "
+         "traffic and CPU; 33 is about 30 frames a second, 100 is a calm 10.", "reload", false},
+        {"device", "reactive_frame_interval_ms", Kind::Int, 33, "", 0, 1000, 1, {}, "Frame interval while typing",
+         "Frame interval used for a few seconds after a keypress and during a crossfade, so "
+         "reactions stay smooth even with a slow ambient frame interval. 0 = never speed up.", "reload", false},
+        {"device", "transition_ms", Kind::Int, 350, "", 0, 5000, 10, {}, "Profile crossfade",
+         "Milliseconds to crossfade when the profile changes (focusing another window, `sinoctl "
+         "profile`, a hold ending). 0 cuts instantly. The shortcut overlay, games and Chroma always "
+         "switch instantly.", "reload", false},
+        {"device", "min_send_interval_ms", Kind::Int, 33, "", 0, 1000, 1, {}, "Minimum gap between frames",
+         "The shortest gap allowed between two frames sent to the keyboard. Raise it if the "
+         "keyboard drops off USB under load; lower it only if your keyboard keeps up.", "reload", false},
+        {"device", "brightness", Kind::Int, 100, "", 0, 100, 1, {}, "Brightness at startup",
+         "Master brightness the daemon starts with, in percent. The slider at the top changes it "
+         "right now without saving.", "reload", false},
+        {"device", "config_watch_mode", Kind::Bool, 0, "", 0, 1, 1, {}, "Hot reload",
+         "Reload by itself whenever config.toml or a file in profiles.d changes, including edits "
+         "made in a text editor. A file that fails to parse is rejected and the running config "
+         "kept. Same as `sinoctl watch on`.", "live", false},
+        {"theme", "enabled", Kind::Bool, 1, "", 0, 1, 1, {}, "Use wallpaper colours",
+         "Read colours from your wallpaper (matugen or pywal) for @accent and friends and for "
+         "layers that follow the wallpaper. Off = the built-in colours are used instead.", "reload", false},
+        {"theme", "source", Kind::String, 0, "", 0, 0, 0, {}, "Colours file",
+         "The matugen or pywal JSON to read. Empty = found automatically in the usual places.", "reload", false},
+        {"hypr", "enabled", Kind::Bool, 0, "", 0, 1, 1, {}, "Switch profiles by window",
+         "Change the profile when you focus another window, using the app mappings and title rules. "
+         "Off = the default profile stays until you pick another. Changing it restarts the window "
+         "watcher, which the daemon does on its own.", "restart", false},
+        {"hypr", "window_source", Kind::Enum, 0, "auto", 0, 0, 0, {"auto", "hyprland", "niri", "sway", "x11", "none"},
+         "Window source",
+         "Where focus changes come from. Auto picks the compositor you are running. Changing it "
+         "restarts the window watcher, which the daemon does on its own.", "restart", false},
+        {"hypr", "events_socket", Kind::String, 0, "", 0, 0, 0, {}, "Events socket",
+         "The compositor's event socket, for unusual setups only. Empty = found automatically. "
+         "Changing it restarts the window watcher.", "restart", false},
+        {"chroma", "enabled", Kind::Bool, 1, "", 0, 1, 1, {}, "Chroma games",
+         "Serve the Razer Chroma API on 127.0.0.1:54235 so Chroma-enabled games can light the "
+         "keyboard. Takes effect when the daemon restarts (systemctl --user restart sinodragon).", "restart", false},
+        {"chroma", "mode", Kind::Enum, 0, "auto", 0, 0, 0, {"auto", "layer", "off"}, "Chroma mode",
+         "Auto: a game takes the keyboard over while it sends lighting. Layer: it only shows where a "
+         "profile has a chroma layer. Off: games keep running but nothing shows. Applies at once.", "live", false},
+        {"chroma", "timeout", Kind::Float, 10, "", 1, 600, 1, {}, "Chroma timeout",
+         "Seconds a game may go quiet before it counts as gone and the keyboard is handed back.", "reload", false},
+        {"chroma", "fill", Kind::Enum, 0, "dominant", 0, 0, 0, {"dominant", "black"}, "Keys the game does not light",
+         "What keys outside a game's lighting show: its dominant colour, black, or a colour like "
+         "#202020.", "reload", true},
+    };
+    return list;
+}
 
 std::string readFile(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);
@@ -440,15 +513,39 @@ Value toModel(const toml::table& merged, const std::set<std::string>& managed_pr
     model["default_profile"] = Value(default_profile);
     model["default_shortcut"] = Value(default_shortcut);
 
-    // [device] timing, which the configurator can tune. The rest of [device]
-    // describes the hardware and stays in config.toml.
-    Value device;
-    const auto* dev = merged["device"].as_table();
-    auto devInt = [&](const char* key, int fallback) {
-        return Value(dev != nullptr ? (*dev)[key].value_or(fallback) : fallback);
-    };
-    for (const auto& [key, fallback] : kDeviceTiming) device[key] = devInt(key, fallback);
-    model["device"] = device;
+    // Daemon-wide settings the configurator can tune, by section.
+    for (const auto& st : settings()) {
+        const toml::node* node = nullptr;
+        if (const auto* sec = merged[st.section].as_table()) node = sec->get(st.key);
+        Value v;
+        switch (st.kind) {
+            case Kind::Int:
+            case Kind::Float: v = Value(node && (node->is_integer() || node->is_floating_point()) ? *node->value<double>() : st.def_num); break;
+            case Kind::Bool: v = Value(node && node->is_boolean() ? *node->value<bool>() : st.def_num != 0); break;
+            case Kind::String:
+            case Kind::Enum: v = Value(node && node->is_string() ? *node->value<std::string>() : std::string(st.def_text)); break;
+            case Kind::Balance: {
+                v = Value(json::Array{Value(1.0), Value(1.0), Value(1.0)});
+                if (node && node->is_array() && node->as_array()->size() == 3) {
+                    json::Array rgb;
+                    for (const auto& e : *node->as_array()) rgb.push_back(Value(e.value<double>().value_or(1.0)));
+                    v = Value(std::move(rgb));
+                }
+                break;
+            }
+        }
+        model[st.section][st.key] = v;
+    }
+    // Hardware identity, for reference only: never written by the UI.
+    if (const auto* dev = merged["device"].as_table()) {
+        Value id;
+        for (const char* key : {"name", "vendor_id", "product_id", "packet_length", "layout", "keycodes", "transport",
+                                "interface_usage_page", "interface_usage"}) {
+            if (const auto* n = dev->get(key)) id[key] = fromToml(*n);
+        }
+        if (const auto* n = dev->get("packet_header")) id["packet_header"] = fromToml(*n);
+        model["device_identity"] = id;
+    }
 
     json::Object shortcuts;
     if (auto* tbl = merged["shortcuts"].as_table()) {
@@ -602,15 +699,31 @@ SavePlan planSave(const Value& draft, const Value& base, const std::string& conf
     for (const auto& [cls, _] : base["mappings"].object()) {
         if (!draft["mappings"].has(cls)) removed_maps.push_back(cls);
     }
-    std::ostringstream device;
-    for (const auto& [key, _] : kDeviceTiming) {
-        const Value& now = draft["device"][key];
-        if (now.isNumber() && now != base["device"][key]) {
-            device << "  " << key << " = " << formatNumber(now.asNumber(), true) << '\n';
-            plan.summary.push_back(std::string(key));
+    for (const char* section : {"device", "theme", "hypr", "chroma"}) {
+        std::ostringstream body;
+        for (const auto& st : settings()) {
+            if (std::string(st.section) != section) continue;
+            const Value& now = draft[section][st.key];
+            if (now.isNull() || now == base[section][st.key]) continue;
+            switch (st.kind) {
+                case Kind::Int: body << "  " << st.key << " = " << formatNumber(now.asNumber(), true) << '\n'; break;
+                case Kind::Float: body << "  " << st.key << " = " << formatNumber(now.asNumber(), false) << '\n'; break;
+                case Kind::Bool: body << "  " << st.key << " = " << (now.asBool() ? "true" : "false") << '\n'; break;
+                case Kind::String:
+                case Kind::Enum: body << "  " << st.key << " = " << tomlString(now.str()) << '\n'; break;
+                case Kind::Balance: {
+                    body << "  " << st.key << " = [";
+                    for (std::size_t i = 0; i < now.array().size(); ++i) {
+                        body << (i ? ", " : "") << formatNumber(now.array()[i].asNumber(), false);
+                    }
+                    body << "]\n";
+                    break;
+                }
+            }
+            plan.summary.push_back(std::string(section) + "." + st.key);
         }
+        if (!body.str().empty()) s << '[' << section << "]\n" << body.str() << '\n';
     }
-    if (!device.str().empty()) s << "[device]\n" << device.str() << '\n';
     if (!apps.str().empty()) s << "[apps]\n" << apps.str() << '\n';
     if (!maps.str().empty()) s << "[apps.mappings]\n" << maps.str() << '\n';
     if (rules_changed && !draft["title_rules"].array().empty()) {
@@ -666,8 +779,8 @@ SavePlan planSave(const Value& draft, const Value& base, const std::string& conf
     const bool had_settings = managed_on_disk.count(kSettingsFile) > 0;
     if (!settings.empty()) {
         const std::string text = std::string(kManagedMarker) +
-                                 ".\n# App mappings, title rules, zones and shortcut sets changed in "
-                                 "`sinoctl ui`.\n# These override config.toml entry by entry.\n\n" +
+                                 ".\n# Settings, app mappings, title rules, zones and shortcut sets changed "
+                                 "in `sinoctl ui`.\n# These override config.toml entry by entry.\n\n" +
                                  settings;
         auto existing = profileFiles(config_path);
         const auto it = std::find_if(existing.begin(), existing.end(), [](const SourceFile& f) { return f.name == kSettingsFile; });
@@ -868,16 +981,43 @@ std::vector<Issue> checkModel(const Value& model, const SchemaLookup& schemas, c
             add(at + ".profile", "Profile \"" + rules[i]["profile"].str() + "\" does not exist.");
         }
     }
-    struct Range { const char* key; int min; int max; };
-    static const Range kRanges[] = {{"frame_interval_ms", 1, 1000}, {"reactive_frame_interval_ms", 0, 1000},
-                                    {"min_send_interval_ms", 0, 1000}, {"transition_ms", 0, 5000},
-                                    {"brightness", 0, 100}};
-    for (const auto& r : kRanges) {
-        const Value& v = model["device"][r.key];
+    for (const auto& st : settings()) {
+        const Value& v = model[st.section][st.key];
         if (v.isNull()) continue;
-        if (!v.isNumber() || std::floor(v.asNumber()) != v.asNumber() || v.asNumber() < r.min || v.asNumber() > r.max) {
-            add(std::string("device.") + r.key,
-                "Must be a whole number from " + std::to_string(r.min) + " to " + std::to_string(r.max) + ".");
+        const std::string at = std::string(st.section) + "." + st.key;
+        char buf[200];
+        switch (st.kind) {
+            case Kind::Int:
+            case Kind::Float:
+                if (!v.isNumber() || v.asNumber() < st.min || v.asNumber() > st.max ||
+                    (st.kind == Kind::Int && std::floor(v.asNumber()) != v.asNumber())) {
+                    std::snprintf(buf, sizeof(buf), "Must be a %s from %g to %g.",
+                                  st.kind == Kind::Int ? "whole number" : "number", st.min, st.max);
+                    add(at, buf);
+                }
+                break;
+            case Kind::Bool:
+                if (!v.isBool()) add(at, "Must be on or off.");
+                break;
+            case Kind::String:
+                if (!v.isString()) add(at, "Must be text.");
+                break;
+            case Kind::Enum: {
+                const bool known = std::find(st.options.begin(), st.options.end(), v.str()) != st.options.end();
+                const bool hex = st.open && std::regex_match(v.str(), std::regex("^#[0-9a-fA-F]{6}$"));
+                if (!v.isString() || (!known && !hex)) {
+                    std::string opts;
+                    for (const auto& o : st.options) opts += (opts.empty() ? "" : ", ") + o;
+                    add(at, "Must be one of " + opts + (st.open ? " or a colour like #202020." : "."));
+                }
+                break;
+            }
+            case Kind::Balance: {
+                bool ok = v.isArray() && v.array().size() == 3;
+                for (const auto& e : v.array()) ok = ok && e.isNumber() && e.asNumber() >= 0 && e.asNumber() <= 1;
+                if (!ok) add(at, "Must be three numbers, red, green and blue, each from 0 to 1.");
+                break;
+            }
         }
     }
 
@@ -886,6 +1026,43 @@ std::vector<Issue> checkModel(const Value& model, const SchemaLookup& schemas, c
         add("default_profile", "Default profile \"" + def + "\" does not exist.");
     }
     return issues;
+}
+
+Value settingsSchemaJson() {
+    Value out{json::Array{}};
+    for (const auto& st : settings()) {
+        Value v;
+        v["section"] = Value(st.section);
+        v["key"] = Value(st.key);
+        v["label"] = Value(st.label);
+        v["help"] = Value(st.help);
+        v["applies"] = Value(st.applies);
+        switch (st.kind) {
+            case Kind::Int: v["type"] = Value("int"); break;
+            case Kind::Float: v["type"] = Value("float"); break;
+            case Kind::Bool: v["type"] = Value("bool"); break;
+            case Kind::String: v["type"] = Value("string"); break;
+            case Kind::Enum: v["type"] = Value("enum"); break;
+            case Kind::Balance: v["type"] = Value("balance"); break;
+        }
+        if (st.kind == Kind::Int || st.kind == Kind::Float || st.kind == Kind::Balance) {
+            v["min"] = Value(st.min);
+            v["max"] = Value(st.max);
+            v["step"] = Value(st.step);
+        }
+        if (st.kind == Kind::Bool) v["default"] = Value(st.def_num != 0);
+        else if (st.kind == Kind::Int || st.kind == Kind::Float) v["default"] = Value(st.def_num);
+        else if (st.kind == Kind::Balance) v["default"] = Value(json::Array{Value(1.0), Value(1.0), Value(1.0)});
+        else v["default"] = Value(st.def_text);
+        if (!st.options.empty()) {
+            Value opts{json::Array{}};
+            for (const auto& o : st.options) opts.push(Value(o));
+            v["options"] = opts;
+        }
+        if (st.open) v["open"] = Value(true);
+        out.push(v);
+    }
+    return out;
 }
 
 Value issuesToJson(const std::vector<Issue>& issues) {

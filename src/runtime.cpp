@@ -593,6 +593,16 @@ void Runtime::applyPresetParameter(std::size_t index, const std::string& key, co
     wake();
 }
 
+void Runtime::setLedCorrection(const double balance[3], double gamma) {
+    double clamped[3];
+    for (int i = 0; i < 3; ++i) clamped[i] = std::clamp(balance[i], 0.0, 1.0);
+    {
+        std::lock_guard<std::mutex> guard(engine_mutex_);
+        setLedCorrectionLocked(clamped, std::clamp(gamma, 1.0, 3.0));
+    }
+    wake();
+}
+
 void Runtime::setLedCorrectionLocked(const double balance[3], double gamma) {
     const bool neutral = balance[0] >= 1.0 && balance[1] >= 1.0 && balance[2] >= 1.0 && gamma <= 1.0;
     for (int ch = 0; ch < 3; ++ch) {
@@ -1950,6 +1960,16 @@ json::Value Runtime::themeJson() const {
     json::Value harmonies{json::Array{}};
     for (const auto& h : Theme::harmonies()) harmonies.push(json::Value(h));
     out["harmonies"] = harmonies;
+    // Where a colours file would be found, for the source field's hint.
+    json::Value candidates{json::Array{}};
+    std::string detected;
+    for (const auto& path : Theme::candidatePaths()) {
+        candidates.push(json::Value(path));
+        std::error_code ec;
+        if (detected.empty() && std::filesystem::exists(path, ec)) detected = path;
+    }
+    out["candidates"] = candidates;
+    out["detected"] = json::Value(detected);
     return out;
 }
 
