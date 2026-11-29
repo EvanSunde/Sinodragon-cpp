@@ -450,9 +450,10 @@ RuntimeConfig ConfigLoader::loadFromFile(const std::string& path,
                     parsed.window_class = (*rule)["class"].value_or(std::string{});
                     parsed.profile = (*rule)["profile"].value_or(std::string{});
                     parsed.shortcut = (*rule)["shortcut"].value_or(std::string{});
-                    if (parsed.contains.empty() || (parsed.profile.empty() && parsed.shortcut.empty())) {
-                        warn("[[apps.title_rules]] entry needs 'contains' and a 'profile' or "
-                             "'shortcut'; skipping.");
+                    if ((parsed.contains.empty() && parsed.window_class.empty()) ||
+                        (parsed.profile.empty() && parsed.shortcut.empty())) {
+                        warn("[[apps.title_rules]] entry needs 'contains' or 'class' (a name or a "
+                             "glob such as \"*.exe\"), and a 'profile' or 'shortcut'; skipping.");
                         continue;
                     }
                     hcfg.title_rules.push_back(std::move(parsed));
@@ -658,5 +659,33 @@ RuntimeConfig ConfigLoader::loadFromFile(const std::string& path,
     config.warnings = std::move(warnings);
     return config;
 }
+
+// A rule's class: an exact name, or a case-insensitive glob when it has a
+// `*` -- "*.exe" for Wine games, "steam_app_*" for Proton, whose class
+// spelling varies by launcher.
+bool windowClassMatches(const std::string& pattern, const std::string& window_class) {
+    if (pattern.find('*') == std::string::npos) {
+        return pattern == window_class;
+    }
+    auto lower = [](unsigned char c) { return static_cast<char>(std::tolower(c)); };
+    std::size_t p = 0, s = 0, star = std::string::npos, mark = 0;
+    while (s < window_class.size()) {
+        if (p < pattern.size() && pattern[p] == '*') {
+            star = p++;
+            mark = s;
+        } else if (p < pattern.size() && lower(pattern[p]) == lower(window_class[s])) {
+            ++p;
+            ++s;
+        } else if (star != std::string::npos) {
+            p = star + 1;
+            s = ++mark;
+        } else {
+            return false;
+        }
+    }
+    while (p < pattern.size() && pattern[p] == '*') ++p;
+    return p == pattern.size();
+}
+
 
 } // namespace kb::cfg

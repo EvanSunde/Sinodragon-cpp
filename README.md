@@ -426,6 +426,22 @@ A profile is an ordered stack of layers, drawn bottom to top.
   contains = "youtube"       # case-insensitive substring
   class = "firefox"          # optional, restricts the rule
   profile = "video"
+
+# `class` may be a case-insensitive glob, and then `contains` is optional:
+# Wine games are named after their .exe and Proton/umu games are
+# steam_app_<id>, in whatever case the launcher picks.
+[[apps.title_rules]]
+  class = "*deadcells*"
+  profile = "deadcells"
+
+[[apps.title_rules]]
+  class = "steam_app_*"      # umu runs everything as steam_app_default,
+  contains = "Hades"         # so tell those apart by window title
+  profile = "hades"
+
+[[apps.title_rules]]
+  class = "*.exe"            # any other Wine game
+  profile = "game"
 ```
 
 ### `[shortcuts.<name>]`

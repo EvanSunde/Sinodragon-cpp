@@ -427,6 +427,16 @@ bool containsFold(const std::string& haystack, const std::string& needle) {
     return it != haystack.end();
 }
 
+// A title rule applies when its class (if any) matches and its text (if
+// any) is in the title; at least one of the two is always set.
+bool ruleMatches(const TitleRule& rule, const std::string& window_class,
+                 const std::string& title) {
+    if (!rule.window_class.empty() && !windowClassMatches(rule.window_class, window_class)) {
+        return false;
+    }
+    return rule.contains.empty() || containsFold(title, rule.contains);
+}
+
 }  // namespace
 
 void Runtime::activateProfileForWindow(const std::string& window_class, const std::string& title) {
@@ -464,12 +474,10 @@ void Runtime::activateProfileForWindow(const std::string& window_class, const st
             if (rule.profile.empty()) {
                 continue;
             }
-            if (!rule.window_class.empty() && rule.window_class != window_class) {
-                continue;
-            }
-            if (containsFold(title, rule.contains)) {
+            if (ruleMatches(rule, window_class, title)) {
                 profile = rule.profile;
-                reason = "title rule \"" + rule.contains + "\"";
+                reason = rule.contains.empty() ? "class rule \"" + rule.window_class + "\""
+                                               : "title rule \"" + rule.contains + "\"";
                 break;
             }
         }
@@ -511,10 +519,7 @@ std::string Runtime::shortcutForWindow(const std::string& window_class,
         if (rule.shortcut.empty()) {
             continue;
         }
-        if (!rule.window_class.empty() && rule.window_class != window_class) {
-            continue;
-        }
-        if (containsFold(title, rule.contains)) {
+        if (ruleMatches(rule, window_class, title)) {
             return rule.shortcut;
         }
     }

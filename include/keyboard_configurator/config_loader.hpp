@@ -22,6 +22,10 @@ struct ShortcutProfileConfig {
 
 // A window-title rule. Rules are evaluated in config order and the first
 // match wins, which is why this is an ordered vector rather than a map.
+// An [[apps.title_rules]] class: an exact window class, or a case-insensitive
+// glob when it contains `*` ("*.exe", "steam_app_*").
+[[nodiscard]] bool windowClassMatches(const std::string& pattern, const std::string& window_class);
+
 struct TitleRule {
     std::string contains;       // matched case-insensitively against the title
     std::string window_class;   // optional: only apply within this class

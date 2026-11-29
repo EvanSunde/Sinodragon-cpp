@@ -153,6 +153,16 @@ int main(int argc, char** argv) {
                                    std::to_string(int(hi - lo)) + " deg)");
     }
 
+    std::cout << "app rules\n";
+    check(windowClassMatches("*.exe", "DeadCells.exe") && windowClassMatches("*.EXE", "hades.exe"),
+          "*.exe matches Wine games in any case");
+    check(windowClassMatches("steam_app_*", "steam_app_588650") && windowClassMatches("steam_app_*", "steam_app_default"),
+          "steam_app_* matches Proton and umu games");
+    check(windowClassMatches("*deadcells*", "deadcells.exe") && !windowClassMatches("*deadcells*", "kitty"),
+          "a substring glob finds one game");
+    check(windowClassMatches("kitty", "kitty") && !windowClassMatches("kitty", "Kitty"),
+          "a plain class is still an exact match");
+
     std::cout << "config loader\n";
     {
         PresetRegistry registry;
