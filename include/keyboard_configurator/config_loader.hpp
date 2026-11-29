@@ -11,6 +11,7 @@
 #include "keyboard_configurator/device_transport.hpp"
 #include "keyboard_configurator/keyboard_model.hpp"
 #include "keyboard_configurator/preset_registry.hpp"
+#include "keyboard_configurator/night_light.hpp"
 #include "keyboard_configurator/types.hpp" // Ensure this exists or defines ParameterMap
 
 namespace kb::cfg {
@@ -121,6 +122,18 @@ struct RuntimeConfig {
     // color_balance scales R, G, B (0-1 each); gamma > 1 deepens mid tones.
     // Neutral by default: [1, 1, 1] and 1.0.
     double color_balance[3]{1.0, 1.0, 1.0};
+
+    // [night]: warm and dim after sunset.
+    NightConfig night;
+
+    // [indicators]: state shown on the keyboard over any profile.
+    struct Indicators {
+        std::optional<RgbColor> caps_lock{RgbColor{255, 255, 255}};  // nullopt: off
+        bool volume{true};
+        RgbColor volume_color{80, 200, 255};
+        std::vector<std::string> volume_keys{"F1", "F2", "F3", "F4", "F5", "F6",
+                                             "F7", "F8", "F9", "F10", "F11", "F12"};
+    } indicators;
     double gamma{1.0};
 
     // [device] config_watch_mode: start watching the config file immediately

@@ -61,7 +61,7 @@ std::vector<std::string> split(const std::string& text) {
 void testSchemas(const PresetRegistry& registry) {
     static const std::set<std::string> kCategories = {"ambient", "reactive", "game", "status", "utility"};
     const auto ids = registry.listPresetIds();
-    check(ids.size() == 27, "27 built-in effects");
+    check(ids.size() == 35, "35 built-in effects");
     int params = 0;
     for (const auto& id : ids) {
         auto preset = registry.create(id);
@@ -491,7 +491,7 @@ void testWebServer(const ConfigLoader& loader, const fs::path& dir) {
 
     // Effects and config.
     const Value effects = json::parse(http.response("GET", "/api/effects", {token}).substr(http.response("GET", "/api/effects", {token}).find("\n\n") + 2));
-    check(effects.array().size() == 27, "/api/effects lists every effect");
+    check(effects.array().size() == 35, "/api/effects lists every effect");
     const auto body = [](const std::string& r) { return json::parse(r.substr(r.find("\n\n") + 2)); };
     const Value config = body(http.response("GET", "/api/config", {token}));
     check(config["profiles"].has("calm"), "/api/config returns the merged config");

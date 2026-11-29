@@ -27,6 +27,9 @@
 #include "keyboard_configurator/flappy_preset.hpp"
 #include "keyboard_configurator/simon_preset.hpp"
 #include "keyboard_configurator/reaction_preset.hpp"
+#include "keyboard_configurator/premium_presets.hpp"
+#include "keyboard_configurator/audio_preset.hpp"
+#include "keyboard_configurator/screen_preset.hpp"
 
 namespace kb::cfg {
 
@@ -59,6 +62,14 @@ PresetRegistry builtinPresets() {
     registry.registerPreset("simon", [] { return std::make_unique<SimonPreset>(); });
     registry.registerPreset("reaction", [] { return std::make_unique<ReactionPreset>(); });
     registry.registerPreset("chroma", [] { return std::make_unique<ChromaPreset>(); });
+    registry.registerPreset("aurora", [] { return std::make_unique<AuroraPreset>(); });
+    registry.registerPreset("pacifica", [] { return std::make_unique<PacificaPreset>(); });
+    registry.registerPreset("breathing", [] { return std::make_unique<BreathingPreset>(); });
+    registry.registerPreset("metaballs", [] { return std::make_unique<MetaballsPreset>(); });
+    registry.registerPreset("flow", [] { return std::make_unique<FlowPreset>(); });
+    registry.registerPreset("web", [] { return std::make_unique<WebPreset>(); });
+    registry.registerPreset("audio", [] { return std::make_unique<AudioPreset>(); });
+    registry.registerPreset("screen", [] { return std::make_unique<ScreenPreset>(); });
     return registry;
 }
 

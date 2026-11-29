@@ -177,6 +177,13 @@ void InputDeviceSet::poll(const std::function<void(const input_event&)>& on_even
     }
 }
 
+bool InputDeviceSet::anyLedOn(unsigned int code) const {
+    return std::any_of(devices_.begin(), devices_.end(), [code](const Device& d) {
+        return libevdev_has_event_code(d.dev, EV_LED, code) &&
+               libevdev_get_event_value(d.dev, EV_LED, code) != 0;
+    });
+}
+
 bool InputDeviceSet::anyKeyDown(unsigned int code) const {
     return std::any_of(devices_.begin(), devices_.end(), [code](const Device& d) {
         return libevdev_get_event_value(d.dev, EV_KEY, code) != 0;

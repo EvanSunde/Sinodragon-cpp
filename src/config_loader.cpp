@@ -652,6 +652,41 @@ RuntimeConfig ConfigLoader::loadFromFile(const std::string& path,
         config.ui.port = (port > 0 && port < 65536) ? port : 54236;
     }
 
+    // [night]
+    if (auto night = tbl["night"].as_table()) {
+        config.night.mode = (*night)["mode"].value_or(std::string{"off"});
+        if (config.night.mode != "off" && config.night.mode != "auto" && config.night.mode != "on") {
+            warn("[night] mode must be off, auto or on; using off.");
+            config.night.mode = "off";
+        }
+        config.night.temperature = (*night)["temperature"].value_or(3200.0);
+        config.night.dim = (*night)["dim"].value_or(0.8);
+        config.night.fade_minutes = (*night)["fade_minutes"].value_or(45.0);
+        if (auto lat = (*night)["latitude"].value<double>()) config.night.latitude = *lat;
+        if (auto lon = (*night)["longitude"].value<double>()) config.night.longitude = *lon;
+    }
+    // [indicators]
+    if (auto ind = tbl["indicators"].as_table()) {
+        auto colour = [&](const char* key, RgbColor fallback) {
+            std::string text = (*ind)[key].value_or(std::string{});
+            return text.empty() ? fallback : color::hex(theme.resolve(text), fallback);
+        };
+        const std::string caps = (*ind)["caps_lock"].value_or(std::string{"#FFFFFF"});
+        if (caps == "off" || caps == "false" || caps.empty()) {
+            config.indicators.caps_lock.reset();
+        } else {
+            config.indicators.caps_lock = colour("caps_lock", RgbColor{255, 255, 255});
+        }
+        config.indicators.volume = (*ind)["volume"].value_or(true);
+        config.indicators.volume_color = colour("volume_color", config.indicators.volume_color);
+        if (auto keys = (*ind)["volume_keys"].as_array()) {
+            config.indicators.volume_keys.clear();
+            for (const auto& k : *keys) {
+                if (auto label = k.value<std::string>()) config.indicators.volume_keys.push_back(*label);
+            }
+        }
+    }
+
     config.theme_source = theme.source();
     config.theme_used = theme_used;
     config.theme_colors = theme.ledColors();

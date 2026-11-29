@@ -7,11 +7,13 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "keyboard_configurator/boot_clock.hpp"
+#include "keyboard_configurator/night_light.hpp"
 #include "keyboard_configurator/chroma_state.hpp"
 #include "keyboard_configurator/config_loader.hpp"
 #include "keyboard_configurator/effect_engine.hpp"
@@ -283,6 +285,26 @@ private:
     // LED correction; guarded by engine_mutex_. A 256-entry table per
     // channel, rebuilt when the settings change; empty when neutral.
     std::vector<std::uint8_t> led_lut_[3];
+
+    // Night light and indicators; guarded by engine_mutex_ (the volume
+    // fields are written by the volume thread under it too).
+    NightLight night_;
+    double night_applied_{0.0};
+    RuntimeConfig::Indicators indicators_;
+    std::vector<std::size_t> volume_keys_;
+    std::optional<std::size_t> caps_key_;
+    double volume_level_{0.0};
+    bool volume_muted_{false};
+    std::chrono::steady_clock::time_point volume_shown_{};
+    bool volume_known_{false};
+    std::atomic<bool> volume_watch_enabled_{false};
+    std::thread volume_thread_;
+    void applyIndicatorsLocked(const RuntimeConfig::Indicators& indicators, const NightConfig& night);
+    void startVolumeWatch();
+    void stopVolumeWatch();
+    // Draws indicators and night light onto `frame` (what the keyboard gets).
+    void finishFrameLocked(KeyColorFrame& frame);
+    [[nodiscard]] bool indicatorAnimatingLocked() const;
     void setLedCorrectionLocked(const double balance[3], double gamma);
 
 public:

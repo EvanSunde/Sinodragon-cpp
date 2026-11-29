@@ -101,6 +101,16 @@ double KeyActivityProvider::secondsSinceLastPress() const {
     return last_press_ < 0.0 ? std::numeric_limits<double>::max() : t - last_press_;
 }
 
+void KeyActivityProvider::setCapsLock(bool on) {
+    if (caps_lock_.exchange(on) == on) return;
+    std::function<void()> listener;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        listener = listener_;
+    }
+    if (listener) listener();
+}
+
 void KeyActivityProvider::setPressListener(std::function<void()> listener) {
     std::lock_guard<std::mutex> lock(mutex_);
     listener_ = std::move(listener);

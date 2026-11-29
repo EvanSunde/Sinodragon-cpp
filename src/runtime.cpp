@@ -1,6 +1,8 @@
 #include "keyboard_configurator/runtime.hpp"
 
 #include "keyboard_configurator/theme.hpp"
+#include "keyboard_configurator/color_ramp.hpp"
+#include "keyboard_configurator/subprocess.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -8,6 +10,7 @@
 #include <optional>
 #include <iostream>
 #include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <sstream>
 #include <tuple>
@@ -103,6 +106,7 @@ Runtime::Runtime(RuntimeConfig config, std::string config_path, const ConfigLoad
     min_send_interval_ms_.store(config.min_send_interval_ms);
     transition_ms_.store(config.transition_ms);
     setLedCorrectionLocked(config.color_balance, config.gamma);
+    applyIndicatorsLocked(config.indicators, config.night);
     brightness_.store(std::clamp(config.brightness, 0, 100));
     watch_config_on_start_ = config.config_watch_mode;
     theme_source_ = config.theme_source;
@@ -175,10 +179,12 @@ void Runtime::start() {
         startConfigWatch();
     }
     startThemeWatch();
+    if (indicators_.volume) startVolumeWatch();
 }
 
 void Runtime::stop() {
     stopThemeWatch();
+    stopVolumeWatch();
     stopConfigWatch();
 
     if (stop_.exchange(true)) {
@@ -250,8 +256,13 @@ void Runtime::renderLoop() {
             // decides the pace too; a crossfade animates even between two
             // static profiles.
             const EffectEngine& shown = live_engine_ ? *live_engine_ : engine_;
-            animated = shown.hasAnimatedEnabled() || engine_.hasAnimatedEnabled() || fading;
+            animated = shown.hasAnimatedEnabled() || engine_.hasAnimatedEnabled() || fading ||
+                       indicatorAnimatingLocked();
             reactive = shown.hasReactiveEnabled();
+            // A static profile is re-sent as the night light drifts at dusk.
+            if (std::fabs(night_.strength(std::time(nullptr)) - night_applied_) > 0.004) {
+                dirty_.store(true);
+            }
         }
 
         const bool was_dirty = dirty_.exchange(false);
@@ -338,16 +349,17 @@ bool Runtime::renderAndPush(double time_seconds, bool force) {
             fade_active_ = false;
             last_output_ = rendered;
         }
-        if (led_lut_[0].empty()) {
-            payload = model_.encodeFrame(last_output_, brightness_.load() / 100.0);
-        } else {
-            KeyColorFrame corrected = last_output_;
+        // What the keyboard gets: the composed frame, then indicators and
+        // night light, then the LED correction for this particular keyboard.
+        KeyColorFrame corrected = last_output_;
+        finishFrameLocked(corrected);
+        if (!led_lut_[0].empty()) {
             for (std::size_t k = 0; k < corrected.size(); ++k) {
                 const RgbColor c = corrected.color(k);
                 corrected.setColor(k, {led_lut_[0][c.r], led_lut_[1][c.g], led_lut_[2][c.b]});
             }
-            payload = model_.encodeFrame(corrected, brightness_.load() / 100.0);
         }
+        payload = model_.encodeFrame(corrected, brightness_.load() / 100.0);
         last_frame_ = last_output_.colors();
         frame_seq_.fetch_add(1);
     }
@@ -608,6 +620,110 @@ void Runtime::setLedCorrection(const double balance[3], double gamma) {
     wake();
 }
 
+void Runtime::applyIndicatorsLocked(const RuntimeConfig::Indicators& indicators, const NightConfig& night) {
+    indicators_ = indicators;
+    night_.configure(night);
+    volume_keys_.clear();
+    for (const auto& label : indicators_.volume_keys) {
+        if (auto k = model_.indexForKey(label)) volume_keys_.push_back(*k);
+    }
+    caps_key_ = model_.indexForKey("Caps");
+}
+
+bool Runtime::indicatorAnimatingLocked() const {
+    if (!volume_known_) return false;
+    return std::chrono::steady_clock::now() - volume_shown_ < std::chrono::milliseconds(2100);
+}
+
+void Runtime::finishFrameLocked(KeyColorFrame& frame) {
+    // Volume: a bar along the F-row for a moment after it changes, with the
+    // last key partly lit for fractions; red when muted.
+    if (indicators_.volume && volume_known_ && !volume_keys_.empty()) {
+        const double age = std::chrono::duration<double>(std::chrono::steady_clock::now() - volume_shown_).count();
+        if (age < 2.0) {
+            const double alpha = age < 1.6 ? 1.0 : 1.0 - (age - 1.6) / 0.4;
+            const RgbColor fill = volume_muted_ ? RgbColor{255, 40, 30} : indicators_.volume_color;
+            const double filled = std::clamp(volume_level_, 0.0, 1.0) * volume_keys_.size();
+            for (std::size_t i = 0; i < volume_keys_.size(); ++i) {
+                const std::size_t k = volume_keys_[i];
+                if (k >= frame.size()) continue;
+                const RgbColor base = frame.color(k);
+                const RgbColor empty = mixColors({0, 0, 0}, base, 0.15);
+                const double lit = std::clamp(filled - static_cast<double>(i), 0.0, 1.0);
+                const RgbColor want = ColorRamp::mix(empty, volume_muted_ ? mixColors({0, 0, 0}, fill, 0.5) : fill, lit);
+                frame.setColor(k, mixColors(base, want, alpha));
+            }
+        }
+    }
+    // Caps Lock: its key lit while on, over any profile.
+    if (indicators_.caps_lock && caps_key_ && *caps_key_ < frame.size() && key_activity_->capsLock()) {
+        frame.setColor(*caps_key_, *indicators_.caps_lock);
+    }
+    // Night light: warm white point and a little dimming, by the sun.
+    const double s = night_.strength(std::time(nullptr));
+    night_applied_ = s;
+    if (s > 0.001) {
+        double m[3];
+        night_.multipliers(s, m);
+        for (std::size_t k = 0; k < frame.size(); ++k) {
+            const RgbColor c = frame.color(k);
+            frame.setColor(k, {static_cast<std::uint8_t>(std::lround(c.r * m[0])),
+                               static_cast<std::uint8_t>(std::lround(c.g * m[1])),
+                               static_cast<std::uint8_t>(std::lround(c.b * m[2]))});
+        }
+    }
+}
+
+void Runtime::startVolumeWatch() {
+    if (volume_watch_enabled_.exchange(true)) return;
+    volume_thread_ = std::thread([this]() {
+        // `pactl subscribe` sleeps until something changes, so this costs
+        // nothing while the volume is left alone. Only sink changes count;
+        // the level is then read once and shown if it actually moved.
+        auto query = [this]() {
+            const std::string out = ChildProcess::capture({"wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"});
+            double level = 0.0;
+            if (std::sscanf(out.c_str(), "Volume: %lf", &level) != 1) return;
+            const bool muted = out.find("MUTED") != std::string::npos;
+            bool changed = false;
+            {
+                std::lock_guard<std::mutex> guard(engine_mutex_);
+                changed = volume_known_ && (std::fabs(level - volume_level_) > 0.004 || muted != volume_muted_);
+                volume_level_ = level;
+                volume_muted_ = muted;
+                if (changed) volume_shown_ = std::chrono::steady_clock::now();
+                volume_known_ = true;
+            }
+            if (changed) wake();
+        };
+        while (volume_watch_enabled_.load()) {
+            ChildProcess subscribe;
+            if (!subscribe.start({"pactl", "subscribe"})) {
+                std::cerr << "[Indicators] pactl not available; no volume bar.\n";
+                return;
+            }
+            query();  // the baseline: not shown
+            std::string line;
+            while (volume_watch_enabled_.load() && subscribe.running()) {
+                if (subscribe.readLine(line, 300)) {
+                    if (line.find("'change' on sink #") != std::string::npos) query();
+                } else if (subscribe.finished()) {
+                    break;  // pactl exited (audio server restarted): start again
+                }
+            }
+            subscribe.stop();
+            for (int i = 0; i < 20 && volume_watch_enabled_.load(); ++i) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
+        }
+    });
+}
+
+void Runtime::stopVolumeWatch() {
+    if (!volume_watch_enabled_.exchange(false)) return;
+    if (volume_thread_.joinable()) volume_thread_.join();
+}
+
 void Runtime::setLedCorrectionLocked(const double balance[3], double gamma) {
     const bool neutral = balance[0] >= 1.0 && balance[1] >= 1.0 && balance[2] >= 1.0 && gamma <= 1.0;
     for (int ch = 0; ch < 3; ++ch) {
@@ -736,6 +852,7 @@ std::string Runtime::reload() {
         min_send_interval_ms_.store(fresh.min_send_interval_ms);
         transition_ms_.store(fresh.transition_ms);
         setLedCorrectionLocked(fresh.color_balance, fresh.gamma);
+        applyIndicatorsLocked(fresh.indicators, fresh.night);
 
         // Preset indices are rebuilt from scratch, so any override or cached
         // composition pointing at the old ones has to go.
@@ -898,6 +1015,8 @@ std::string Runtime::describeStatus() {
     out << "animated:  " << (engine_.hasAnimatedEnabled() ? "yes" : "no") << '\n';
     out << "interval:  " << frame_interval_ms_.load() << " ms\n";
     out << "brightness: " << brightness_.load() << "%\n";
+    out << "night:     " << night_.describe(std::time(nullptr)) << '\n';
+    out << "caps lock: " << (key_activity_->capsLock() ? "on" : "off") << '\n';
     if (temporary_profile_active_) {
         const auto left = std::chrono::duration_cast<std::chrono::seconds>(
                               temporary_profile_expiry_ - BootClock::now())

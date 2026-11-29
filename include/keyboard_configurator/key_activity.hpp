@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -57,6 +58,11 @@ public:
     // the renderer can wake at once instead of waiting out its frame interval.
     void setPressListener(std::function<void()> listener);
 
+    // Caps Lock as the keyboard's own LED reports it. Setting it wakes the
+    // renderer like a press does.
+    void setCapsLock(bool on);
+    [[nodiscard]] bool capsLock() const noexcept { return caps_lock_.load(); }
+
 private:
     static constexpr double kHeldTimeout = 20.0;
 
@@ -70,6 +76,7 @@ private:
     double last_press_{-1.0};
     std::vector<double> held_since_;  // < 0 when the key is up
     std::function<void()> listener_;
+    std::atomic<bool> caps_lock_{false};
 
     void pruneStaleEvents(double current_time) const;
 };

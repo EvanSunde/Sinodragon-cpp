@@ -17,6 +17,9 @@
 #include "keyboard_configurator/rainbow_wave_preset.hpp"
 #include "keyboard_configurator/star_matrix_preset.hpp"
 #include "keyboard_configurator/static_color_preset.hpp"
+#include "keyboard_configurator/premium_presets.hpp"
+#include <thread>
+#include <chrono>
 
 using namespace kb::cfg;
 
@@ -161,6 +164,75 @@ int main(int argc, char** argv) {
         bus->recordKeyPress(key("H"));
         check(input.pollIndices(model).size() == 2, "every press is delivered");
         check(input.pollIndices(model).empty(), "...exactly once");
+    }
+
+    std::cout << "premium effects\n";
+    {
+        auto lit_and_varied = [&](LightingPreset& fx, const std::string& name) {
+            fx.configure({});
+            KeyColorFrame a(model.keyCount()), b(model.keyCount());
+            fx.render(model, 3.0, a);
+            fx.render(model, 4.5, b);
+            double lo = 255, hi = 0, moved = 0;
+            for (std::size_t k = 0; k < model.keyCount(); ++k) {
+                lo = std::min(lo, luma(a.color(k)));
+                hi = std::max(hi, luma(a.color(k)));
+                moved += std::fabs(luma(a.color(k)) - luma(b.color(k)));
+            }
+            check(hi > 40.0 && hi - lo > 25.0 && moved > 50.0,
+                  name + " is lit, varied across the board and moving (range " +
+                      std::to_string(int(hi - lo)) + ", motion " + std::to_string(int(moved)) + ")");
+        };
+        AuroraPreset aurora;
+        lit_and_varied(aurora, "aurora");
+        PacificaPreset pacifica;
+        lit_and_varied(pacifica, "pacifica");
+        MetaballsPreset blobs;
+        lit_and_varied(blobs, "metaballs");
+        FlowPreset flow;
+        flow.configure({});
+        KeyColorFrame f(model.keyCount());
+        for (int i = 0; i < 40; ++i) flow.render(model, 1.0 + i * 0.05, f);
+        int lit = 0;
+        for (std::size_t k = 0; k < model.keyCount(); ++k) lit += luma(f.color(k)) > 30.0;
+        check(lit >= 8, "flow draws particles with trails (" + std::to_string(lit) + " keys lit)");
+
+        check(BreathingPreset::curve(0.0) < 0.01 && BreathingPreset::curve(0.5) > 0.99 &&
+                  std::fabs(BreathingPreset::curve(0.25) - BreathingPreset::curve(0.75)) < 1e-9,
+              "breathing: trough at 0, peak at half, symmetric");
+        check(BreathingPreset::curve(0.25) < 0.5, "...spending longer dim than a plain sine");
+        BreathingPreset breath;
+        breath.configure({{"colors", "#3AA0FF"}, {"floor", "0.25"}, {"sweep", "0"}});
+        breath.render(model, 0.0, f);
+        const double dim = luma(f.color(key("G")));
+        breath.render(model, 60.0 / 9.0 / 2.0, f);
+        const double full = luma(f.color(key("G")));
+        check(dim > 2.0 && full > dim * 4.0, "breathing never goes fully off, and peaks well above its floor");
+    }
+    {
+        auto bus = std::make_shared<KeyActivityProvider>(model.keyCount());
+        WebPreset web;
+        web.configure({{"travel", "0.1"}, {"decay", "0.1"}});
+        web.setKeyActivityProvider(bus);
+        KeyColorFrame f(model.keyCount());
+        web.render(model, 0.0, f);
+        check(!web.isAnimated(), "web is still when nothing is pressed");
+        bus->recordKeyPress(key("G"));
+        bus->recordKeyPress(key("L"));
+        web.render(model, 0.1, f);
+        check(web.webCount() == 2, "two held keys spin two webs");
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        web.render(model, 0.35, f);
+        int silk = 0;
+        for (std::size_t k = 0; k < model.keyCount(); ++k) silk += luma(f.color(k)) > 20.0;
+        check(silk >= 10 && luma(f.color(key("G"))) > 60.0,
+              "strands reach the key from around it (" + std::to_string(silk) + " keys of silk)");
+        bus->recordKeyRelease(key("G"));
+        bus->recordKeyRelease(key("L"));
+        web.render(model, 0.4, f);
+        std::this_thread::sleep_for(std::chrono::milliseconds(700));
+        web.render(model, 1.1, f);
+        check(web.webCount() == 0 && !web.isAnimated(), "released webs fade away");
     }
 
     std::cout << (failures == 0 ? "all passed\n" : std::to_string(failures) + " failed\n");

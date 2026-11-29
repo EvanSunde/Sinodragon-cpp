@@ -44,6 +44,8 @@ void KeyActivityWatcher::runLoop() {
     };
     while (!stop_.load()) {
         devices_.poll(on_event);
+        // The keyboard's own Caps Lock LED is the truth, whoever toggled it.
+        provider_->setCapsLock(devices_.anyLedOn(LED_CAPSL));
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
 }

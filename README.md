@@ -490,6 +490,21 @@ the `[device]` section needs a new handle, so that one restarts the runtime.
 | `system_meter` | A value as a bar — see below |
 | `status_light` | An externally driven state — see below |
 | `chroma` | Frames from a Chroma-enabled game. `fill`, `map` — see [Chroma games](#chroma-games) |
+| `aurora` | Northern-lights curtains drifting across the board, rays and a second hue at the top. `colors`, `crown`, `speed`, `width`, `curtains`, `brightness` |
+| `pacifica` | Layered ocean swells with whitecaps where they meet. `colors`, `whitecap`, `speed`, `whitecaps` |
+| `breathing` | A slow, natural pulse on Apple's `exp(sin)` curve, dimmed perceptually, never fully off, sweeping gently across the board. `colors` (one per breath), `rate` (per minute), `floor`, `sweep` |
+| `metaballs` | Lava-lamp blobs that drift, merge and split. `colors`, `background`, `count`, `speed`, `size` |
+| `flow` | Particles drifting on an invisible current, leaving trails; presses release bursts. `colors`, `background`, `count`, `speed`, `trail` |
+| `web` | A press shoots strands of web in from several random directions to the key; holding keeps the web and spins cross-threads; release fades it. Any number of keys at once. `color`, `core`, `background`, `strands_min/max`, `reach`, `travel`, `decay`, `rings` |
+| `audio` | What's playing: spectrum bars up the columns with falling peaks, or a pulse from the middle. `mode` (`bars`/`pulse`), `colors`, `background`, `peak`, `gain` |
+| `screen` | Live screen ambience: each key takes the colour of the screen above it (`mirror`) or the whole board glows with its average (`average`). `fps`, `saturation`, `smoothing`, `brightness`, `output` |
+
+`audio` and `screen` capture only while a layer using them is drawn, and stop
+within three seconds of it leaving the board. Measured on a 1080p laptop:
+`audio` (parec, 16 kHz mono, a 1024-point FFT every 32 ms) costs under 1% of a
+core; `screen` (wlr-screencopy, about 3,000 sample points a frame) costs the
+daemon under 1% and the compositor roughly 0.5% per fps for copying the frame
+off the GPU, so 5% at the default 10 fps.
 
 ### Reacting to typing
 
@@ -528,6 +543,30 @@ While you type on a reactive profile the frame rate rises to
 `reactive_frame_interval_ms` (`[device]`, default `33`, `0` to disable) for a
 few seconds, so a slow ambient `frame_interval_ms` such as `100` does not make
 reactions choppy. A keypress also wakes the renderer immediately.
+
+### Night light and indicators
+
+```toml
+[night]
+  mode = "auto"          # off | auto (sunset to sunrise) | on
+  temperature = 3200     # kelvin at full night: candle-warm, never cold blue
+  dim = 0.8              # brightness at full night
+  fade_minutes = 45      # how long dusk and dawn take
+  # latitude/longitude: read from hourbright's saved location when left out,
+  # otherwise fixed hours (06:30 and 18:30) are used
+
+[indicators]
+  caps_lock = "@accent3"   # the Caps key lit while Caps Lock is on; "off" disables
+  volume = true            # a bar on the F-row for a moment when the volume changes
+  volume_color = "@accent"
+  # volume_keys = ["F1", ..., "F12"]
+```
+
+Both sit after every effect and before the LED correction, so they apply to
+whatever profile is showing. Caps Lock follows the keyboard's own LED. The
+volume bar listens with one idle `pactl subscribe`, reads the level only when
+the output volume or mute actually changes, and goes red when muted.
+`sinoctl status` shows the night light's state and today's sun times.
 
 ### Wallpaper colours
 

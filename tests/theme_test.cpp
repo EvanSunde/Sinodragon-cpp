@@ -17,6 +17,8 @@
 #include "keyboard_configurator/preset_registry.hpp"
 #include "keyboard_configurator/static_color_preset.hpp"
 #include "keyboard_configurator/theme.hpp"
+#include "keyboard_configurator/night_light.hpp"
+#include <ctime>
 
 using namespace kb::cfg;
 
@@ -162,6 +164,33 @@ int main(int argc, char** argv) {
           "a substring glob finds one game");
     check(windowClassMatches("kitty", "kitty") && !windowClassMatches("kitty", "Kitty"),
           "a plain class is still an exact match");
+
+    std::cout << "night light\n";
+    {
+        double warm[3], day[3];
+        NightLight::kelvinToRgb(3200, warm);
+        NightLight::kelvinToRgb(6500, day);
+        check(warm[0] == 1.0 && warm[2] < 0.7 && warm[1] > warm[2], "3200 K is warm amber: red full, blue held back");
+        check(day[0] > 0.95 && day[2] > 0.9, "6500 K is close to neutral white");
+        NightLight n;
+        NightConfig c;
+        c.latitude = 27.68;  // Kathmandu: the sun rises around 06:30 and sets near 17:10 in late November
+        c.longitude = 85.31;
+        c.mode = "auto";
+        n.configure(c);
+        std::time_t rise = 0, set = 0;
+        n.sunTimes(std::time(nullptr), rise, set);
+        check(n.strength(rise + 3 * 3600) < 0.001, "auto: no change in daylight");
+        check(n.strength(set + 2 * 3600) > 0.999, "auto: full night light after dusk");
+        const double dusk = n.strength(set);
+        check(dusk > 0.3 && dusk < 0.7, "auto: halfway at sunset, fading over dusk");
+        double m[3];
+        n.multipliers(1.0, m);
+        check(m[2] < m[0] && m[0] <= 0.8 + 1e-9, "at night: warmer and dimmer, never bluer");
+        c.mode = "off";
+        n.configure(c);
+        check(n.strength(set + 2 * 3600) == 0.0, "off means off");
+    }
 
     std::cout << "config loader\n";
     {

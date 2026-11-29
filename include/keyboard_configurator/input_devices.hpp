@@ -41,6 +41,9 @@ public:
     // to libevdev's own (resync-corrected) key state.
     [[nodiscard]] bool anyKeyDown(unsigned int code) const;
 
+    // True when any open keyboard has this LED (LED_CAPSL, ...) lit.
+    [[nodiscard]] bool anyLedOn(unsigned int code) const;
+
     [[nodiscard]] std::size_t size() const noexcept { return devices_.size(); }
 
     // "Name (/dev/input/eventN)" for every open device. Unlike the rest of

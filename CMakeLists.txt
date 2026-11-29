@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(sinodragon LANGUAGES CXX)
+project(sinodragon LANGUAGES C CXX)
 
 # --- Dependencies ---
 find_package(PkgConfig QUIET)
@@ -51,6 +51,11 @@ add_library(sinodragon_core STATIC
     src/reactive_fx.cpp
     src/color_ramp.cpp
     src/theme.cpp
+    src/premium_presets.cpp
+    src/night_light.cpp
+    src/subprocess.cpp
+    src/audio_preset.cpp
+    src/screen_preset.cpp
     src/preset_registry.cpp
     src/preset_catalog.cpp
     src/effect_schema.cpp
@@ -205,6 +210,36 @@ if(X11_FOUND)
     message(STATUS "X11 window source: enabled")
 else()
     message(STATUS "X11 window source: disabled (libX11 not found)")
+endif()
+
+# Optional live screen ambience over wlr-screencopy (niri, sway, Hyprland).
+# Without wayland-client and wayland-scanner the `screen` effect stays dark
+# and says why.
+find_program(WAYLAND_SCANNER wayland-scanner)
+if(PkgConfig_FOUND)
+    pkg_check_modules(WAYLAND_CLIENT QUIET IMPORTED_TARGET wayland-client)
+endif()
+if(WAYLAND_SCANNER AND TARGET PkgConfig::WAYLAND_CLIENT)
+    set(SCREENCOPY_XML ${CMAKE_CURRENT_SOURCE_DIR}/protocols/wlr-screencopy-unstable-v1.xml)
+    set(PROTO_DIR ${CMAKE_CURRENT_BINARY_DIR}/protocols)
+    file(MAKE_DIRECTORY ${PROTO_DIR})
+    add_custom_command(
+        OUTPUT ${PROTO_DIR}/wlr-screencopy-unstable-v1-client-protocol.h
+        COMMAND ${WAYLAND_SCANNER} client-header ${SCREENCOPY_XML} ${PROTO_DIR}/wlr-screencopy-unstable-v1-client-protocol.h
+        DEPENDS ${SCREENCOPY_XML})
+    add_custom_command(
+        OUTPUT ${PROTO_DIR}/wlr-screencopy-unstable-v1-protocol.c
+        COMMAND ${WAYLAND_SCANNER} private-code ${SCREENCOPY_XML} ${PROTO_DIR}/wlr-screencopy-unstable-v1-protocol.c
+        DEPENDS ${SCREENCOPY_XML})
+    target_sources(sinodragon_core PRIVATE
+        ${PROTO_DIR}/wlr-screencopy-unstable-v1-protocol.c
+        ${PROTO_DIR}/wlr-screencopy-unstable-v1-client-protocol.h)
+    target_include_directories(sinodragon_core PRIVATE ${PROTO_DIR})
+    target_link_libraries(sinodragon_core PUBLIC PkgConfig::WAYLAND_CLIENT)
+    target_compile_definitions(sinodragon_core PRIVATE SINODRAGON_HAVE_SCREENCOPY)
+    message(STATUS "Screen ambience: enabled (wlr-screencopy)")
+else()
+    message(STATUS "Screen ambience: disabled (wayland-client or wayland-scanner not found)")
 endif()
 
 # --- Install ---

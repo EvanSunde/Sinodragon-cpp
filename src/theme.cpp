@@ -278,6 +278,13 @@ ParameterMap Theme::recipe(const std::string& effect, const std::string& lead) {
         {"reactive_ripple", {{"color", "@accent3"}, {"base_color", "@bg"}}},
         {"static_color", {{"color", "@accent"}}},
         {"key_map", {{"background", "@deep"}}},
+        {"aurora", {{"colors", "@bg,@deep,@accent"}, {"crown", "@accent3"}}},
+        {"pacifica", {{"colors", "@bg,@deep,@accent2,@accent"}, {"whitecap", "@glow"}}},
+        {"breathing", {{"colors", "@accent,@accent2"}}},
+        {"metaballs", {{"colors", "@accent,@accent2,@accent3"}, {"background", "@bg"}}},
+        {"flow", {{"colors", "@accent,@accent2,@glow"}, {"background", "@bg"}}},
+        {"web", {{"color", "@glow"}, {"core", "@accent3"}, {"background", "@bg"}}},
+        {"audio", {{"colors", "@deep,@accent,@accent3"}, {"background", "@bg"}, {"peak", "@glow"}}},
     };
     const auto it = recipes.find(effect);
     if (it == recipes.end()) return {};
