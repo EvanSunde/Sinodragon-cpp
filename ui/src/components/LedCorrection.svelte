@@ -5,6 +5,7 @@
   import Icon from './Icon.svelte';
   import Info from './Info.svelte';
   import ParamControl from './ParamControl.svelte';
+  import WhiteBalanceWizard from './WhiteBalanceWizard.svelte';
   import { app, edit, backend, toast } from '../lib/state.svelte.js';
   import { errorsAt } from '../lib/validate.js';
 
@@ -14,6 +15,12 @@
     { name: 'Budget keyboard', balance: [1, 0.9, 0.72], gamma: 2, note: 'Tamer blue plus gamma, so dim colours and gradients look right.' },
   ];
   const CH = ['Red', 'Green', 'Blue'];
+  let wizard = $state(false);
+  let advanced = $state(false);
+  async function openWizard() {
+    if (pattern) await stop();
+    wizard = true;
+  }
 
   const balanceSpec = $derived(app.settingsSchema.find((s) => s.key === 'color_balance'));
   const gammaSpec = $derived(app.settingsSchema.find((s) => s.key === 'gamma'));
@@ -88,6 +95,13 @@
     <span class="faint small">Applies to the keyboard as you drag; Save keeps it.</span>
   </div>
 
+  {#if wizard}
+    <WhiteBalanceWizard onclose={() => (wizard = false)} />
+  {:else}
+    <div class="cta">
+      <button class="btn primary" onclick={openWizard}><Icon name="wand" size={15} /> Calibrate</button>
+      <span class="muted small">Three quick steps by eye: make white look white, even out the greys, check a few colours. Everything else follows from that.</span>
+    </div>
   <div class="presets" role="group" aria-label="Presets">
     {#each PRESETS as p (p.name)}
       <button type="button" class="preset" class:on={preset === p} onclick={() => usePreset(p)} title={p.note}>
@@ -97,7 +111,9 @@
     {/each}
   </div>
 
-  {#if balanceSpec && gammaSpec}
+  <button class="btn ghost sm adv" onclick={() => (advanced = !advanced)} aria-expanded={advanced}>
+    <Icon name={advanced ? 'chevronDown' : 'chevron'} size={13} /> Advanced: red, green, blue and gamma</button>
+  {#if advanced && balanceSpec && gammaSpec}
     <div class="sliders">
       {#each CH as ch, i}
         <ParamControl p={{ key: ['red', 'green', 'blue'][i], label: ch, type: 'float', min: 0, max: 1, step: 0.01, default: 1, help: balanceSpec.help }}
@@ -117,6 +133,7 @@
     {#if pattern}<button class="btn sm" onclick={stop}><Icon name="x" size={13} /> Stop</button>{/if}
   </div>
   {#if tip}<p class="tip"><Icon name="info" size={13} /> {tip}</p>{/if}
+  {/if}
 </section>
 
 <style>
@@ -124,6 +141,9 @@
   .th { display: grid; gap: 2px; }
   .row { display: flex; align-items: center; gap: 4px; }
   .small { font-size: 12px; }
+  .cta { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .cta .muted { flex: 1; min-width: 220px; }
+  .adv { justify-self: start; }
   .presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
   .preset { display: grid; gap: 3px; text-align: left; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); }
   .preset.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }

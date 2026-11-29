@@ -173,6 +173,12 @@ add_test(NAME chroma COMMAND chroma_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 add_executable(ui_test tests/ui_test.cpp)
 target_link_libraries(ui_test PRIVATE sinodragon_core)
 add_test(NAME ui COMMAND ui_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+# The configurator's own logic (white-balance mapping). Only when Node is
+# installed: building and testing the daemon never needs it.
+find_program(NODE_EXECUTABLE node)
+if(NODE_EXECUTABLE)
+    add_test(NAME ui_js COMMAND ${NODE_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/ui/tests)
+endif()
 add_executable(reactive_test tests/reactive_test.cpp)
 target_link_libraries(reactive_test PRIVATE sinodragon_core)
 add_test(NAME reactive COMMAND reactive_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)

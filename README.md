@@ -189,10 +189,14 @@ What it does:
   row of `@accent`-style wallpaper colours. **Randomize** takes its colours
   from a fresh wallpaper palette. Settings shows the theme source and its LED
   colours.
-- **Settings.** LED correction (red, green and blue balance and gamma, with
-  *Neutral*, *Tame blue* and *Budget keyboard* presets) applies to the
-  keyboard as you drag, with white, grey-ramp and colour-bar test patterns to
-  judge it by. Also timing, hot reload, the wallpaper colours file, window
+- **Settings.** **Calibrate** walks you through LED correction by eye, with
+  the keyboard showing each test as you go: make full white look white with
+  two sliders (warmth and tint), move gamma until a grey ramp steps evenly,
+  then check purple, orange, yellow, cyan, pink and a warm skin tone against
+  swatches on screen. Esc cancels and puts the saved correction back. The raw
+  red, green, blue and gamma sliders and the *Neutral*, *Tame blue* and
+  *Budget keyboard* presets are there too, with white, grey-ramp and
+  colour-bar test patterns. Also timing, hot reload, the wallpaper colours file, window
   switching and Chroma games. Each says whether it applies at once, on save,
   or after a restart. The keyboard's identity (vendor and product id, packet
   layout, layout files) is shown but never edited, so a slip cannot lose the
