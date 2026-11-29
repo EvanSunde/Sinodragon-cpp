@@ -110,6 +110,15 @@ struct RuntimeConfig {
     // shortcut overlay, games and Chroma always switch instantly.
     int transition_ms{350};
 
+    // [device] color_balance and gamma: correction for the LEDs themselves,
+    // applied only to what is sent to the keyboard. Cheap keyboards often
+    // have a blue channel that swamps the others (white looks blue, purples
+    // overpower), and drive LEDs linearly so mid tones look washed out.
+    // color_balance scales R, G, B (0-1 each); gamma > 1 deepens mid tones.
+    // Neutral by default: [1, 1, 1] and 1.0.
+    double color_balance[3]{1.0, 1.0, 1.0};
+    double gamma{1.0};
+
     // [device] config_watch_mode: start watching the config file immediately
     // rather than waiting for a `watch on` command.
     bool config_watch_mode{false};

@@ -9,6 +9,7 @@
 #include <iostream>
 #include <memory>
 #include <set>
+#include <sstream>
 #include <string>
 
 #include "keyboard_configurator/color_ramp.hpp"
@@ -109,6 +110,49 @@ int main(int argc, char** argv) {
     for (unsigned s = 0; s < 12; ++s) seen.insert(theme->variation("random", s).palette("smoke").at("color_high"));
     check(seen.size() >= 10, "random gives real variety (" + std::to_string(seen.size()) + "/12 distinct)");
 
+    std::cout << "LED-friendly palettes\n";
+    {
+        // Gradients blend the lead hue into a close neighbour; the contrast
+        // hue never sits inside a smooth gradient (that read as blocky).
+        bool smooth = true;
+        for (const auto& harmony : Theme::harmonies()) {
+            for (unsigned s = 0; s < 20; ++s) {
+                const std::string colors = theme->variation(harmony, s).palette("liquid_plasma").at("colors");
+                std::vector<RgbColor> stops;
+                std::stringstream in(colors);
+                for (std::string item; std::getline(in, item, ',');) stops.push_back(color::hex(item));
+                if (stops.size() == 4 && hueGap(hue(stops[2]), hue(stops[3])) > 40.0) smooth = false;
+            }
+        }
+        check(smooth, "plasma gradients blend neighbouring hues for every harmony");
+
+        // A muted wallpaper stays soft (but still a colour); a vivid one is vivid.
+        const std::string sage = write(tmp + "/sino_theme_sage.json",
+            R"({"primary": "#b4cdb9", "secondary": "#bfc9bf", "tertiary": "#e7bcbf", "background": "#121412"})");
+        const std::string neon = write(tmp + "/sino_theme_neon.json",
+            R"({"primary": "#00e070", "secondary": "#40c080", "tertiary": "#ff4080", "background": "#000000"})");
+        const auto soft = Theme::fromFile(sage, nullptr);
+        const auto loud = Theme::fromFile(neon, nullptr);
+        if (soft && loud) {
+            const double cs = chroma(*soft->color("accent")), cl = chroma(*loud->color("accent"));
+            check(cs < cl, "a muted wallpaper gives softer LED colours than a vivid one");
+            check(cs > 0.12, "...but still clearly a colour, not off-white (C " + std::to_string(cs) + ")");
+        }
+        std::remove(sage.c_str());
+        std::remove(neon.c_str());
+
+        // Randomize roams the wheel, not just the wallpaper's corner of it.
+        double lo = 360, hi = 0;
+        for (unsigned s = 0; s < 60; ++s) {
+            const double h = hue(*theme->variation("random", s).color("accent"));
+            const double rel = std::fmod(h - hue(*theme->color("accent")) + 540.0, 360.0) - 180.0;
+            lo = std::min(lo, rel);
+            hi = std::max(hi, rel);
+        }
+        check(hi - lo > 200.0, "random explores far from the wallpaper hue too (span " +
+                                   std::to_string(int(hi - lo)) + " deg)");
+    }
+
     std::cout << "config loader\n";
     {
         PresetRegistry registry;
@@ -118,6 +162,7 @@ int main(int argc, char** argv) {
         const std::string cfg = write(tmp + "/sino_theme_cfg.toml",
             "[device]\n  name = \"test\"\n  layout = \"" + dir + "/../configs/example_layout.csv\"\n"
             "  transport = \"logging\"\n"
+            "  color_balance = [1.0, 0.9, 0.7]\n  gamma = 2.0\n"
             "[theme]\n  source = \"" + matugen + "\"\n"
             "[hypr]\n  enabled = false\n"
             "[[profiles.a.layers]]\n  type = \"static_color\"\n  theme = true\n"
@@ -125,6 +170,7 @@ int main(int argc, char** argv) {
             "[[profiles.c.layers]]\n  type = \"static_color\"\n  color = \"@deep3\"\n");
         RuntimeConfig config = loader.loadFromFile(cfg);
         check(config.theme_source == matugen && config.theme_used, "[theme] source is loaded and marked in use");
+        check(config.color_balance[2] == 0.7 && config.gamma == 2.0, "[device] color_balance and gamma are read");
         check(config.preset_parameters.size() >= 3, "all three themed layers load");
         if (config.preset_parameters.size() >= 3) {
             check(config.preset_parameters[0].at("color") == theme->resolve("@accent"),

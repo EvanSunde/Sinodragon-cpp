@@ -231,6 +231,14 @@ RuntimeConfig ConfigLoader::loadFromFile(const std::string& path,
         {}, {}
     };
     config.brightness = std::clamp(brightness, 0, 100);
+    if (auto balance = device["color_balance"].as_array(); balance && balance->size() == 3) {
+        for (std::size_t i = 0; i < 3; ++i) {
+            config.color_balance[i] = std::clamp((*balance)[i].value_or(1.0), 0.0, 1.0);
+        }
+    } else if (device["color_balance"]) {
+        warn("[device] color_balance must be three numbers, [red, green, blue], each 0-1.");
+    }
+    config.gamma = std::clamp(device["gamma"].value_or(1.0), 1.0, 3.0);
     config.transition_ms =
         std::clamp(static_cast<int>(device["transition_ms"].value_or(350)), 0, 5000);
     config.min_send_interval_ms =

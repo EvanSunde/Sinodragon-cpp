@@ -280,6 +280,10 @@ private:
     std::atomic<int> reactive_frame_interval_ms_{33};
     std::atomic<int> min_send_interval_ms_{33};
     std::atomic<int> transition_ms_{350};
+    // LED correction; guarded by engine_mutex_. A 256-entry table per
+    // channel, rebuilt when the settings change; empty when neutral.
+    std::vector<std::uint8_t> led_lut_[3];
+    void setLedCorrectionLocked(const double balance[3], double gamma);
     // Crossfade state; guarded by engine_mutex_. last_output_ is what was
     // last sent, fade_from_ the snapshot the current fade starts from.
     KeyColorFrame last_output_;

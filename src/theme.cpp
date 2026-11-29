@@ -125,7 +125,13 @@ void Theme::derive() {
         }
     }
     const double hp = primary ? primary->h : 300.0;
-    const double hs = secondary ? secondary->h : std::fmod(hp + 25.0, 360.0);
+    // A near-grey secondary has no real hue; use a close neighbour instead.
+    const double hs = (secondary && secondary->C > 0.015) ? secondary->h : std::fmod(hp + 25.0, 360.0);
+    // Material's tonal colours are deliberately muted, more so for a muted
+    // wallpaper. Keep that character, within what LEDs need: below about
+    // three quarters of full saturation an LED colour reads as off-white, so
+    // a soft wallpaper gets 0.78 (sage green) and a vivid one up to 0.95.
+    chroma_share_ = std::clamp(0.68 + 2.2 * (primary ? primary->C : 0.1), 0.78, 0.95);
     // A grey tertiary would give nothing to contrast with; use a split
     // complement of the primary instead.
     const double ht = (tertiary && tertiary->C > 0.02) ? tertiary->h : std::fmod(hp + 150.0, 360.0);
@@ -141,15 +147,20 @@ void Theme::deriveFromHues(double hp, double hs, double ht, double shift, bool m
     hp = wrap(hp);
     hs = wrap(hs);
     ht = wrap(ht);
-    roles_["accent"] = oklch::vivid(0.70 + shift, hp);
-    roles_["accent2"] = oklch::vivid(0.66 + shift, hs);
+    const double c = chroma_share_;
+    // Roles by job (the 60-30-10 rule): @accent leads, @accent2 is a close
+    // neighbour for smooth gradients, @accent3 is the contrast, kept for small
+    // highlights. Gradients built from lead + neighbour blend; two unrelated
+    // hues side by side on 96 keys read as blocky patches instead.
+    roles_["accent"] = oklch::vivid(0.70 + shift, hp, c);
+    roles_["accent2"] = oklch::vivid(0.62 + shift, hs, c);
     // One hue only: the "contrast" colour is a lighter, softer shade of it.
-    roles_["accent3"] = mono ? oklch::vivid(0.84 + shift, hp, 0.7) : oklch::vivid(0.74 + shift, ht);
-    roles_["deep"] = oklch::vivid(0.34 + shift * 0.5, hp);
-    roles_["deep3"] = mono ? oklch::vivid(0.24, hp) : oklch::vivid(0.36 + shift * 0.5, ht);
-    roles_["glow"] = oklch::vivid(0.90, hp, 0.55);
-    roles_["glow3"] = mono ? oklch::vivid(0.95, hp, 0.3) : oklch::vivid(0.90, ht, 0.55);
-    roles_["bg"] = oklch::vivid(0.14, hp, 0.45);
+    roles_["accent3"] = mono ? oklch::vivid(0.84 + shift, hp, 0.7 * c) : oklch::vivid(0.74 + shift, ht, c);
+    roles_["deep"] = oklch::vivid(0.34 + shift * 0.5, hp, c);
+    roles_["deep3"] = mono ? oklch::vivid(0.24, hp, c) : oklch::vivid(0.36 + shift * 0.5, ht, c);
+    roles_["glow"] = oklch::vivid(0.90, hp, 0.55 * c);
+    roles_["glow3"] = mono ? oklch::vivid(0.95, hp, 0.3 * c) : oklch::vivid(0.90, ht, 0.55 * c);
+    roles_["bg"] = oklch::vivid(0.14, hp, 0.45 * c);
     roles_["ink"] = {0, 0, 0};
 }
 
@@ -164,24 +175,30 @@ Theme Theme::variation(const std::string& harmony, unsigned seed) const {
     auto uniform = [&](double lo, double hi) { return std::uniform_real_distribution<double>(lo, hi)(rng); };
 
     std::string rule = harmony;
+    double base = hue_primary_ + uniform(-22.0, 22.0);
     if (rule == "random" || rule.empty()) {
-        // Everything but "random" itself.
+        // Everything but "random" itself, and the lead hue roams: half the
+        // time near the wallpaper, half anywhere on the wheel, so Randomize
+        // still explores (warm, cool, anything) while the wallpaper keeps
+        // pulling it home.
         rule = harmonies()[static_cast<std::size_t>(uniform(0.0, harmonies().size() - 1.0))];
+        base = uniform(0.0, 1.0) < 0.5 ? hue_primary_ + uniform(-45.0, 45.0) : uniform(0.0, 360.0);
     }
-    // Stay recognisably "this wallpaper": nudge the lead hue, do not replace it.
-    const double base = hue_primary_ + uniform(-22.0, 22.0);
     const double shift = uniform(-0.04, 0.04);
+    // The neighbour that gradients blend into: always close to the lead.
+    const double side = uniform(0.0, 1.0) < 0.5 ? -1.0 : 1.0;
+    const double neighbour = base + side * uniform(18.0, 34.0);
 
     Theme out = *this;
+    out.chroma_share_ = std::clamp(chroma_share_ + uniform(-0.06, 0.06), 0.74, 1.0);
     if (rule == "analogous") {
-        out.deriveFromHues(base, base + uniform(22, 38), base - uniform(22, 38), shift, false);
+        out.deriveFromHues(base, neighbour, base - side * uniform(24.0, 40.0), shift, false);
     } else if (rule == "complementary") {
-        out.deriveFromHues(base, base + uniform(10, 25), base + 180.0 + uniform(-10, 10), shift, false);
+        out.deriveFromHues(base, neighbour, base + 180.0 + uniform(-10, 10), shift, false);
     } else if (rule == "split") {
-        out.deriveFromHues(base, base + 150.0 + uniform(-8, 8), base + 210.0 + uniform(-8, 8), shift,
-                           false);
+        out.deriveFromHues(base, neighbour, base + 180.0 + side * uniform(25.0, 35.0), shift, false);
     } else if (rule == "triad") {
-        out.deriveFromHues(base, base + 120.0, base + 240.0, shift, false);
+        out.deriveFromHues(base, neighbour, base + side * 120.0, shift, false);
     } else if (rule == "mono") {
         out.deriveFromHues(base, base, base, shift, true);
     } else {  // "wallpaper"
@@ -242,16 +259,17 @@ std::vector<std::pair<std::string, RgbColor>> Theme::ledColors() const {
 
 ParameterMap Theme::recipe(const std::string& effect, const std::string& lead) {
     // Each effect's colours, picked for how that effect draws: a dark tinted
-    // base so the LEDs have somewhere to fall to, the vivid primary as the
-    // body, and the tertiary -- usually the wallpaper's contrasting hue -- as
-    // the hot spot or highlight.
+    // base so the LEDs have somewhere to fall to, the lead hue and its close
+    // neighbour for anything that blends across the board, and the contrast
+    // hue only where it lands on a few keys at a time -- reactions, sparks,
+    // vine tips, the hottest keys.
     static const std::map<std::string, ParameterMap> recipes = {
-        {"liquid_plasma", {{"colors", "@bg,@deep,@accent,@accent3"}}},
+        {"liquid_plasma", {{"colors", "@bg,@deep,@accent2,@accent"}}},
         {"smoke", {{"color_low", "@bg"}, {"color_high", "@accent"}}},
         {"reaction_diffusion", {{"color_a", "@bg"}, {"color_b", "@accent"}}},
         {"rainbow_wave", {{"tint", "@accent"}, {"tint_mix", "0.45"}}},
         {"star_matrix", {{"star", "@glow"}, {"background", "@bg"}}},
-        {"doom_fire", {{"palette", "@ink,@deep,@accent,@accent3,@glow3"}}},
+        {"doom_fire", {{"palette", "@ink,@deep,@accent2,@accent,@glow"}}},
         {"matrix_rain", {{"color_head", "@glow"}, {"color_tail", "@accent"}, {"background", "@bg"}}},
         {"lightning", {{"color_core", "@glow"}, {"color_glow", "@accent"}, {"background", "@bg"}}},
         {"fireworks", {{"palette", "@accent,@accent2,@accent3,@glow"}, {"background", "@bg"}}},

@@ -88,6 +88,10 @@ private:
     double hue_primary_{300.0};
     double hue_secondary_{325.0};
     double hue_tertiary_{90.0};
+    // How saturated the LED colours are, as a share of the most sRGB allows.
+    // Follows the wallpaper: a muted wallpaper gives soft colours rather
+    // than neon ones.
+    double chroma_share_{0.85};
 };
 
 }  // namespace kb::cfg

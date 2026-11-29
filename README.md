@@ -343,6 +343,8 @@ One TOML file. See `configs/config.toml` for a full working example.
 | `reactive_frame_interval_ms` | `33` | Faster tick for a few seconds after a keypress on a reactive profile, and during crossfades; `0` disables |
 | `min_send_interval_ms` | `33` | Shortest gap between two frames sent to the keyboard. Raise it if the keyboard ever drops off USB under load |
 | `transition_ms` | `350` | Crossfade when the profile changes (window focus, `profile`, a hold ending). `0` cuts instantly; the shortcut overlay, games and Chroma always switch instantly |
+| `color_balance` | `[1, 1, 1]` | Per-channel strength `[red, green, blue]`, 0-1, applied only to what the keyboard receives. Budget keyboards often have a blue channel that swamps the others -- white looks blue, purples overpower -- and `[1.0, 0.9, 0.7]` evens that out |
+| `gamma` | `1.0` | Above 1 deepens mid tones on keyboards that drive their LEDs linearly, where colours look washed out. Try `1.8`-`2.2` |
 | `brightness` | `100` | Master brightness, 0–100 |
 | `config_watch_mode` | `false` | Watch the config file from startup |
 | `preview_transpose` | auto | Override the preview's grid orientation |
@@ -553,7 +555,15 @@ sinoctl palette 3 complementary            # try one on layer 3, live
 
 `palette` builds colours from the wallpaper's hue with a colour-harmony rule
 -- `wallpaper`, `analogous`, `complementary`, `split`, `triad`, `mono`, or
-`random` -- so every result is related to your wallpaper and to itself.
+`random`. Smooth gradients (plasma, smoke, fire) only ever blend the lead hue
+into a close neighbour; the contrasting hue is kept for things that land on a
+few keys at a time (reactions, sparks, vine tips), so a palette blends rather
+than breaking into blocks. Saturation follows the wallpaper's mood -- a muted
+wallpaper gives soft colours, a vivid one vivid -- and `random` roams the
+whole wheel half the time, so Randomize keeps its variety.
+
+The daemon watches the colours file even when no layer uses it, so palettes
+and the configurator's Randomize always start from the current wallpaper.
 
 ### Colour and motion
 

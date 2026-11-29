@@ -3,6 +3,7 @@
 #include "keyboard_configurator/theme.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <optional>
 #include <iostream>
@@ -101,6 +102,7 @@ Runtime::Runtime(RuntimeConfig config, std::string config_path, const ConfigLoad
     reactive_frame_interval_ms_.store(config.reactive_frame_interval_ms);
     min_send_interval_ms_.store(config.min_send_interval_ms);
     transition_ms_.store(config.transition_ms);
+    setLedCorrectionLocked(config.color_balance, config.gamma);
     brightness_.store(std::clamp(config.brightness, 0, 100));
     watch_config_on_start_ = config.config_watch_mode;
     theme_source_ = config.theme_source;
@@ -336,7 +338,16 @@ bool Runtime::renderAndPush(double time_seconds, bool force) {
             fade_active_ = false;
             last_output_ = rendered;
         }
-        payload = model_.encodeFrame(last_output_, brightness_.load() / 100.0);
+        if (led_lut_[0].empty()) {
+            payload = model_.encodeFrame(last_output_, brightness_.load() / 100.0);
+        } else {
+            KeyColorFrame corrected = last_output_;
+            for (std::size_t k = 0; k < corrected.size(); ++k) {
+                const RgbColor c = corrected.color(k);
+                corrected.setColor(k, {led_lut_[0][c.r], led_lut_[1][c.g], led_lut_[2][c.b]});
+            }
+            payload = model_.encodeFrame(corrected, brightness_.load() / 100.0);
+        }
         last_frame_ = last_output_.colors();
         frame_seq_.fetch_add(1);
     }
@@ -582,6 +593,20 @@ void Runtime::applyPresetParameter(std::size_t index, const std::string& key, co
     wake();
 }
 
+void Runtime::setLedCorrectionLocked(const double balance[3], double gamma) {
+    const bool neutral = balance[0] >= 1.0 && balance[1] >= 1.0 && balance[2] >= 1.0 && gamma <= 1.0;
+    for (int ch = 0; ch < 3; ++ch) {
+        led_lut_[ch].clear();
+        if (neutral) continue;
+        led_lut_[ch].resize(256);
+        for (int v = 0; v < 256; ++v) {
+            const double out = 255.0 * balance[ch] * std::pow(v / 255.0, gamma);
+            led_lut_[ch][static_cast<std::size_t>(v)] =
+                static_cast<std::uint8_t>(std::clamp(std::lround(out), 0L, 255L));
+        }
+    }
+}
+
 bool Runtime::applyPresetParameters(std::size_t index, const ParameterMap& values) {
     {
         std::lock_guard<std::mutex> guard(engine_mutex_);
@@ -695,6 +720,7 @@ std::string Runtime::reload() {
         reactive_frame_interval_ms_.store(fresh.reactive_frame_interval_ms);
         min_send_interval_ms_.store(fresh.min_send_interval_ms);
         transition_ms_.store(fresh.transition_ms);
+        setLedCorrectionLocked(fresh.color_balance, fresh.gamma);
 
         // Preset indices are rebuilt from scratch, so any override or cached
         // composition pointing at the old ones has to go.
@@ -2039,32 +2065,52 @@ void Runtime::startThemeWatch() {
             const auto t = fs::last_write_time(path, ec);
             return ec ? fs::file_time_type{} : t;
         };
-        std::string watched;
-        fs::file_time_type seen{};
-        int idle_checks = 0;
-        while (theme_watch_enabled_.load()) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(250));
-            if (++idle_checks < 4) continue;  // look once a second
-            idle_checks = 0;
-
-            std::string source;
+        // Takes in a new wallpaper. Layers using the theme need the config
+        // rebuilt (and crossfade to it); without any, only the colours that
+        // palettes and Randomize start from change, so swap those in place.
+        auto apply = [this](const std::string& path, const char* why) {
             bool used = false;
             {
                 std::lock_guard<std::mutex> guard(engine_mutex_);
-                source = theme_source_;
                 used = theme_used_;
             }
-            if (!used) {
-                watched.clear();
-                continue;
+            if (used) {
+                std::cout << "[Theme] " << why << "; recolouring.\n";
+                std::cout << reload() << '\n';
+                return;
+            }
+            std::string error;
+            auto fresh = Theme::fromFile(path, &error);
+            if (!fresh) {
+                std::cerr << "[Theme] " << error << "; keeping the previous colours.\n";
+                return;
+            }
+            std::lock_guard<std::mutex> guard(engine_mutex_);
+            theme_source_ = fresh->source();
+            theme_colors_ = fresh->ledColors();
+            theme_ = std::make_shared<const Theme>(std::move(*fresh));
+            std::cout << "[Theme] " << why << "; palettes now start from it.\n";
+        };
+
+        std::string watched;
+        fs::file_time_type seen{};
+        int ticks = 0;
+        while (theme_watch_enabled_.load()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+            if (++ticks < 4) continue;  // look once a second
+            ticks = 0;
+
+            std::string source;
+            {
+                std::lock_guard<std::mutex> guard(engine_mutex_);
+                source = theme_source_;
             }
             if (source.empty()) {
-                // Running on the fallback: pick up a theme file that appears
+                // On the built-in colours: pick up a theme file that appears
                 // (matugen run for the first time, or installed later).
                 for (const auto& candidate : Theme::candidatePaths()) {
                     if (fs::exists(candidate)) {
-                        std::cout << "[Theme] Found " << candidate << "; recolouring.\n";
-                        std::cout << reload() << '\n';
+                        apply(candidate, ("Found " + candidate).c_str());
                         break;
                     }
                 }
@@ -2082,8 +2128,7 @@ void Runtime::startThemeWatch() {
             std::this_thread::sleep_for(std::chrono::milliseconds(400));
             if (stamp(source) != now) continue;  // still changing; next round
             seen = now;
-            std::cout << "[Theme] Wallpaper colours changed; recolouring.\n";
-            std::cout << reload() << '\n';
+            apply(source, "Wallpaper colours changed");
         }
     });
 }
